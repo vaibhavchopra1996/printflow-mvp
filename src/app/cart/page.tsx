@@ -1,0 +1,308 @@
+'use client';
+
+import React, { useMemo } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowRight,
+  FileCode2,
+  FileText,
+  Layers,
+  Minus,
+  Palette,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
+import { formatINR, roundCurrency } from '@/lib/pricing';
+import { useCartStore } from '@/store/useCartStore';
+
+export default function CartPage() {
+  const router = useRouter();
+  const items = useCartStore((state) => state.items);
+  const hasHydrated = useCartStore((state) => state.hasHydrated);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const removeItem = useCartStore((state) => state.removeItem);
+  const clearCart = useCartStore((state) => state.clearCart);
+  const setReEditDraft = useCartStore((state) => state.setReEditDraft);
+
+  const summary = useMemo(() => {
+    const subtotal = roundCurrency(
+      items.reduce((acc, item) => acc + item.subtotal, 0)
+    );
+    const gstAmount = roundCurrency(
+      items.reduce((acc, item) => acc + item.gst_amount, 0)
+    );
+    const totalAmount = roundCurrency(subtotal + gstAmount);
+    return { subtotal, gstAmount, totalAmount };
+  }, [items]);
+
+  if (!hasHydrated) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="h-48 animate-pulse rounded-2xl bg-slate-200" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            Your Print Cart
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Review artwork attachments, bulk quantities, and 18% GST totals before
+            checkout.
+          </p>
+        </div>
+
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={clearCart}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Clear Cart</span>
+          </button>
+        )}
+      </div>
+
+      {items.length === 0 ? (
+        <div className="mt-10 rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+          <ShoppingBag className="mx-auto h-12 w-12 text-slate-400" />
+          <h2 className="mt-4 text-lg font-bold text-slate-900">
+            Your cart is currently empty
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Configure a print product and customize your design in the 2D Studio or
+            upload press-ready files.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-blue-700"
+          >
+            <span>Browse Print Catalog</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      ) : (
+        <div className="mt-8 grid gap-8 lg:grid-cols-12">
+          {/* Cart Line Items */}
+          <div className="space-y-4 lg:col-span-8">
+            {items.map((item) => {
+              const lowerName = item.design_file_name.toLowerCase();
+              const isCdr = lowerName.endsWith('.cdr');
+              const isPdf = lowerName.endsWith('.pdf');
+
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row"
+                >
+                  {/* Thumbnail or File Badge */}
+                  <div className="flex h-28 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-32">
+                    {item.preview_thumbnail_url ? (
+                      <img
+                        src={item.preview_thumbnail_url}
+                        alt={item.design_file_name}
+                        className="h-full w-full object-contain p-1.5"
+                      />
+                    ) : isCdr ? (
+                      <div className="flex flex-col items-center gap-1 text-amber-700">
+                        <FileCode2 className="h-8 w-8" />
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase">
+                          .CDR File
+                        </span>
+                      </div>
+                    ) : isPdf ? (
+                      <div className="flex flex-col items-center gap-1 text-blue-700">
+                        <FileText className="h-8 w-8" />
+                        <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold uppercase">
+                          .PDF File
+                        </span>
+                      </div>
+                    ) : (
+                      <Layers className="h-8 w-8 text-slate-400" />
+                    )}
+                  </div>
+
+                  {/* Item Details */}
+                  <div className="flex flex-1 flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <Link
+                          href={`/products/${item.product_slug}`}
+                          className="text-base font-bold text-slate-900 hover:text-blue-600"
+                        >
+                          {item.product_name}
+                        </Link>
+                        <p className="mt-0.5 text-xs font-medium text-slate-600">
+                          {item.variant_label}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                            {item.design_source === 'studio'
+                              ? '2D Studio (3x PNG)'
+                              : 'Direct Upload'}
+                          </span>
+                          <a
+                            href={item.print_file_url ?? item.design_file_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="max-w-[220px] truncate font-medium text-blue-600 underline"
+                          >
+                            {item.design_file_name}
+                          </a>
+                          {item.design_source === 'studio' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReEditDraft({
+                                  product_slug: item.product_slug,
+                                  variant_id: item.variant_id,
+                                  quantity: item.quantity,
+                                  canvas_json: item.canvas_json ?? null,
+                                  cart_item_id: item.id,
+                                });
+                                router.push(
+                                  `/studio/${item.product_slug}?variantId=${encodeURIComponent(
+                                    item.variant_id
+                                  )}&qty=${item.quantity}&reEdit=1`
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                            >
+                              <Palette className="h-3 w-3" />
+                              <span>Re-Edit Design</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.id)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        aria-label={`Remove ${item.product_name}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-500">
+                          Qty:
+                        </span>
+                        <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(item.id, Math.max(1, item.quantity - 10))
+                            }
+                            className="p-1.5 text-slate-600 hover:bg-slate-100"
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <input
+                            type="number"
+                            min={1}
+                            value={item.quantity}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10);
+                              updateQuantity(
+                                item.id,
+                                Number.isFinite(val) && val > 0 ? val : 1
+                              );
+                            }}
+                            className="w-16 border-x border-slate-200 py-1 text-center text-xs font-bold text-slate-900 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(item.id, item.quantity + 10)
+                            }
+                            className="p-1.5 text-slate-600 hover:bg-slate-100"
+                            aria-label="Increase quantity"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <span className="text-xs text-slate-500">
+                          @ {formatINR(item.unit_rate)}/pc
+                        </span>
+                      </div>
+
+                      <div className="text-right">
+                        <div className="text-sm font-extrabold text-slate-900">
+                          {formatINR(item.subtotal)}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          + {formatINR(item.gst_amount)} GST (18%)
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Cart Totals Sidebar */}
+          <aside className="lg:col-span-4">
+            <div className="sticky top-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-lg font-bold text-slate-900">
+                Order Summary
+              </h2>
+
+              <div className="mt-4 space-y-2.5 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>Items ({items.length})</span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(summary.subtotal)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>GST (18%)</span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(summary.gstAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Shipping</span>
+                  <span className="font-semibold text-emerald-700">Free</span>
+                </div>
+
+                <div className="border-t border-slate-200 pt-3">
+                  <div className="flex items-center justify-between text-base font-extrabold text-slate-900">
+                    <span>Grand Total</span>
+                    <span>{formatINR(summary.totalAmount)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <Link
+                href="/checkout"
+                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+              >
+                <span>Proceed to Checkout</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+
+              <Link
+                href="/"
+                className="mt-3 block text-center text-xs font-semibold text-slate-600 hover:text-blue-600"
+              >
+                Continue Designing Products
+              </Link>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

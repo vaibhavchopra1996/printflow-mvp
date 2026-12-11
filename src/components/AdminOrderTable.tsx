@@ -1,0 +1,288 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Download,
+  FileCode2,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+} from 'lucide-react';
+import { formatINR } from '@/lib/pricing';
+import { createClient } from '@/lib/supabase/client';
+import type { Order, OrderStatus } from '@/types/database';
+
+interface AdminOrderTableProps {
+  initialOrders: Order[];
+  onOrderUpdated?: () => void;
+}
+
+const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
+  { value: 'received', label: 'Received' },
+  { value: 'printing', label: 'Printing' },
+  { value: 'dispatched', label: 'Dispatched' },
+  { value: 'delivered', label: 'Delivered' },
+];
+
+const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
+  received: 'bg-slate-100 text-slate-800 border-slate-200',
+  printing: 'bg-amber-100 text-amber-900 border-amber-200',
+  dispatched: 'bg-blue-100 text-blue-900 border-blue-200',
+  delivered: 'bg-emerald-100 text-emerald-900 border-emerald-200',
+};
+
+export default function AdminOrderTable({
+  initialOrders,
+  onOrderUpdated,
+}: AdminOrderTableProps) {
+  const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  async function handleStatusChange(orderId: string, nextStatus: OrderStatus) {
+    setErrorMsg(null);
+    setUpdatingOrderId(orderId);
+
+    const previousOrders = orders;
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId ? { ...o, order_status: nextStatus } : o
+      )
+    );
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('orders')
+        .update({ order_status: nextStatus })
+        .eq('id', orderId);
+
+      if (error) {
+        throw error;
+      }
+
+      onOrderUpdated?.();
+    } catch (err) {
+      setOrders(previousOrders);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update order status.'
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  }
+
+  async function handleDownloadPrintFile(
+    url: string,
+    fileName: string,
+    key: string
+  ) {
+    setDownloadingKey(key);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error('Direct fetch failed');
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } finally {
+      setDownloadingKey(null);
+    }
+  }
+
+  if (orders.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+        No customer orders in the print queue yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {errorMsg && (
+        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-600">
+              <tr>
+                <th className="px-4 py-3.5">Order</th>
+                <th className="px-4 py-3.5">Customer &amp; Shipping</th>
+                <th className="px-4 py-3.5">Print Items &amp; Files</th>
+                <th className="px-4 py-3.5">Amount</th>
+                <th className="px-4 py-3.5">Press Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {orders.map((order) => (
+                <tr key={order.id} className="align-top hover:bg-slate-50/50">
+                  <td className="whitespace-nowrap px-4 py-4">
+                    <div className="font-mono text-xs font-bold text-slate-900">
+                      {order.order_number}
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      {new Date(order.created_at).toLocaleString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </div>
+                    <span
+                      className={`mt-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        order.payment_status === 'paid'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {order.payment_status}
+                    </span>
+                  </td>
+
+                  <td className="px-4 py-4">
+                    <div className="font-semibold text-slate-900">
+                      {order.customer_name}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      {order.customer_phone}
+                    </div>
+                    <div className="mt-1 max-w-xs text-xs text-slate-500">
+                      {order.shipping_address.city}, {order.shipping_address.state}{' '}
+                      - {order.shipping_address.postal_code}
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-4">
+                    <div className="space-y-2.5">
+                      {order.items.map((item, idx) => {
+                        const lowerName = item.design_file_name.toLowerCase();
+                        const isCdr = lowerName.endsWith('.cdr');
+                        const isPdf = lowerName.endsWith('.pdf');
+                        const dlKey = `${order.id}-${idx}`;
+
+                        return (
+                          <div
+                            key={dlKey}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900">
+                                {item.product_name} ({item.quantity} pcs)
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                {item.paper_gsm} &middot; {item.finish}
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                                {isCdr ? (
+                                  <FileCode2 className="h-3.5 w-3.5 text-amber-600" />
+                                ) : isPdf ? (
+                                  <FileText className="h-3.5 w-3.5 text-blue-600" />
+                                ) : (
+                                  <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                                )}
+                                <span className="max-w-[180px] truncate font-medium">
+                                  {item.design_file_name}
+                                </span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDownloadPrintFile(
+                                  item.design_file_url,
+                                  item.design_file_name,
+                                  dlKey
+                                )
+                              }
+                              disabled={downloadingKey === dlKey}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
+                            >
+                              {downloadingKey === dlKey ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              <span>Download Print File</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </td>
+
+                  <td className="whitespace-nowrap px-4 py-4">
+                    <div className="font-extrabold text-slate-900">
+                      {formatINR(Number(order.total_amount))}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      GST: {formatINR(Number(order.gst_amount))}
+                    </div>
+                  </td>
+
+                  <td className="whitespace-nowrap px-4 py-4">
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={order.order_status}
+                        disabled={updatingOrderId === order.id}
+                        onChange={(e) =>
+                          handleStatusChange(
+                            order.id,
+                            e.target.value as OrderStatus
+                          )
+                        }
+                        aria-label={`Order status for ${order.order_number}`}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold focus:outline-none ${
+                          STATUS_BADGE_STYLES[order.order_status]
+                        }`}
+                      >
+                        {STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      {updatingOrderId === order.id && (
+                        <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

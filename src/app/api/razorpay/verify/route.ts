@@ -1,0 +1,235 @@
+import crypto from 'crypto';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { calculatePricing, roundCurrency } from '@/lib/pricing';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
+import type { OrderItem, ProductWithVariants } from '@/types/database';
+
+const ShippingAddressSchema = z.object({
+  full_name: z.string().min(2, 'Full name is required'),
+  phone: z.string().min(7, 'Valid phone number is required'),
+  email: z.string().email().optional().or(z.literal('')),
+  address_line1: z.string().min(4, 'Address line 1 is required'),
+  address_line2: z.string().optional(),
+  city: z.string().min(2, 'City is required'),
+  state: z.string().min(2, 'State is required'),
+  postal_code: z.string().min(4, 'Postal code is required'),
+  country: z.string().min(2).default('India'),
+});
+
+const CartItemSchema = z.object({
+  product_id: z.string().uuid(),
+  variant_id: z.string().min(1),
+  quantity: z.number().int().min(1),
+  design_file_url: z.string().url(),
+  print_file_url: z.string().url().optional(),
+  design_file_name: z.string().min(1),
+  design_source: z.enum(['studio', 'upload']),
+  preview_thumbnail_url: z.string().nullable().optional(),
+  canvas_json: z.record(z.unknown()).nullable().optional(),
+});
+
+const VerifyPaymentSchema = z.object({
+  razorpay_order_id: z.string().min(1),
+  razorpay_payment_id: z.string().min(1),
+  razorpay_signature: z.string().min(1),
+  shipping_address: ShippingAddressSchema,
+  items: z.array(CartItemSchema).min(1),
+});
+
+function verifyRazorpaySignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  secret: string
+): boolean {
+  const generated = crypto
+    .createHmac('sha256', secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
+
+  const expectedBuffer = Buffer.from(generated, 'utf8');
+  const providedBuffer = Buffer.from(signature, 'utf8');
+
+  if (expectedBuffer.length !== providedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+}
+
+export async function POST(request: Request) {
+  try {
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keySecret) {
+      return NextResponse.json(
+        { error: 'Missing RAZORPAY_KEY_SECRET environment variable.' },
+        { status: 500 }
+      );
+    }
+
+    const body = await request.json();
+    const parsed = VerifyPaymentSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid verification payload', details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+      shipping_address,
+      items,
+    } = parsed.data;
+
+    const isSignatureValid = verifyRazorpaySignature(
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+      keySecret
+    );
+
+    if (!isSignatureValid) {
+      return NextResponse.json(
+        { error: 'Razorpay payment signature verification failed.' },
+        { status: 400 }
+      );
+    }
+
+    const supabaseAdmin = createAdminClient();
+    const supabaseSession = createClient();
+    const {
+      data: { user },
+    } = await supabaseSession.auth.getUser();
+
+    const productIds = Array.from(new Set(items.map((item) => item.product_id)));
+    const { data: productsData, error: productsError } = await supabaseAdmin
+      .from('products')
+      .select('*, product_variants(*)')
+      .in('id', productIds);
+
+    if (productsError || !productsData) {
+      return NextResponse.json(
+        { error: productsError?.message || 'Failed to resolve order items.' },
+        { status: 500 }
+      );
+    }
+
+    const productMap = new Map<string, ProductWithVariants>();
+    for (const prod of productsData as unknown as ProductWithVariants[]) {
+      productMap.set(prod.id, prod);
+    }
+
+    let totalSubtotal = 0;
+    let totalGst = 0;
+    const verifiedItems: OrderItem[] = [];
+
+    for (const reqItem of items) {
+      const product = productMap.get(reqItem.product_id);
+      if (!product) {
+        return NextResponse.json(
+          { error: `Product ${reqItem.product_id} not found.` },
+          { status: 400 }
+        );
+      }
+
+      const variant =
+        reqItem.variant_id === 'default'
+          ? null
+          : product.product_variants.find((v) => v.id === reqItem.variant_id) ??
+            null;
+
+      const pricing = calculatePricing({
+        baseUnitPrice: Number(product.base_unit_price),
+        variant,
+        slabs: product.quantity_slabs,
+        quantity: reqItem.quantity,
+      });
+
+      totalSubtotal = roundCurrency(totalSubtotal + pricing.subtotal);
+      totalGst = roundCurrency(totalGst + pricing.gstAmount);
+
+      verifiedItems.push({
+        product_id: product.id,
+        product_slug: product.slug,
+        product_name: product.name,
+        variant_id: variant?.id ?? 'default',
+        variant_label: variant
+          ? `${variant.paper_gsm} · ${variant.finish}${
+              variant.dimensions ? ` (${variant.dimensions})` : ''
+            }`
+          : 'Standard Specification',
+        paper_gsm: variant?.paper_gsm ?? 'Standard',
+        finish: variant?.finish ?? 'Standard',
+        dimensions: variant?.dimensions ?? null,
+        quantity: pricing.quantity,
+        unit_rate: pricing.unitRate,
+        line_total: pricing.subtotal,
+        design_file_url: reqItem.print_file_url ?? reqItem.design_file_url,
+        print_file_url: reqItem.print_file_url ?? reqItem.design_file_url,
+        design_file_name: reqItem.design_file_name,
+        design_source: reqItem.design_source,
+        preview_thumbnail_url: reqItem.preview_thumbnail_url ?? null,
+        canvas_json: reqItem.canvas_json ?? null,
+      });
+    }
+
+    const totalAmount = roundCurrency(totalSubtotal + totalGst);
+    const orderNumber = `PF-${Date.now().toString(36).toUpperCase()}-${crypto
+      .randomBytes(2)
+      .toString('hex')
+      .toUpperCase()}`;
+
+    const canvasSnapshot = verifiedItems.some((item) => item.canvas_json)
+      ? {
+          items: verifiedItems.map((item) => ({
+            product_id: item.product_id,
+            variant_id: item.variant_id,
+            canvas_json: item.canvas_json ?? null,
+          })),
+        }
+      : null;
+
+    const { data: insertedOrder, error: insertError } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        order_number: orderNumber,
+        user_id: user?.id ?? null,
+        customer_name: shipping_address.full_name,
+        customer_phone: shipping_address.phone,
+        shipping_address,
+        items: verifiedItems,
+        canvas_json: canvasSnapshot,
+        subtotal: totalSubtotal,
+        gst_amount: totalGst,
+        total_amount: totalAmount,
+        razorpay_order_id,
+        razorpay_payment_id,
+        payment_status: 'paid',
+        order_status: 'received',
+      })
+      .select('*')
+      .single();
+
+    if (insertError || !insertedOrder) {
+      return NextResponse.json(
+        { error: insertError?.message || 'Failed to save confirmed order.' },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ order: insertedOrder }, { status: 201 });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : 'Payment verification failed.',
+      },
+      { status: 500 }
+    );
+  }
+}

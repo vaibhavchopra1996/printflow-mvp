@@ -1,0 +1,8 @@
+# Project Rules: PrintFlow (Production Polish & Deployment)
+
+## Strict Engineering Rules
+- **Stack:** Next.js 14 App Router, TypeScript (Strict), Tailwind CSS, Supabase (`@supabase/ssr`), Fabric.js v6, Razorpay, Zustand, Zod.
+- **Zero Placeholders:** Output 100% complete, runnable TypeScript and SQL files. Never write `// TODO`.
+- **Pricing Authority:** Always recalculate `unitRate = (base_unit_price + variant.price_modifier) * (1 - slab.discount_pct / 100)`, `subtotal`, `gst_amount` (18%), and `total_amount` on the server using fresh Supabase database values.
+- **Dual Payment Verification:** Maintain both client callback verification (`/api/razorpay/verify`) and idempotent server-to-server webhook verification (`/api/webhooks/razorpay`) via HMAC-SHA256.
+- **Design Re-Editability:** Save both `print_file_url` (3x PNG or direct `.cdr`/`.pdf` upload) and `canvas_json` so 1-Click Re-Order works seamlessly.

@@ -1,0 +1,165 @@
+import crypto from 'crypto';
+import { NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/server';
+
+interface RazorpayWebhookPayload {
+  event?: string;
+  payload?: {
+    payment?: {
+      entity?: {
+        id?: string;
+        order_id?: string;
+        status?: string;
+        amount?: number;
+      };
+    };
+  };
+}
+
+function verifyWebhookSignature(
+  rawBody: string,
+  signatureHeader: string,
+  webhookSecret: string
+): boolean {
+  const expectedSignature = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(rawBody)
+    .digest('hex');
+
+  const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
+  const providedBuffer = Buffer.from(signatureHeader, 'utf8');
+
+  if (expectedBuffer.length !== providedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+}
+
+export async function POST(req: Request) {
+  try {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      return NextResponse.json(
+        { error: 'Missing RAZORPAY_WEBHOOK_SECRET environment variable.' },
+        { status: 500 }
+      );
+    }
+
+    const signatureHeader = req.headers.get('x-razorpay-signature');
+    const rawBody = await req.text();
+
+    if (!signatureHeader || !rawBody) {
+      return NextResponse.json(
+        { error: 'Missing Razorpay webhook signature or payload.' },
+        { status: 400 }
+      );
+    }
+
+    const isValid = verifyWebhookSignature(
+      rawBody,
+      signatureHeader,
+      webhookSecret
+    );
+
+    if (!isValid) {
+      return NextResponse.json(
+        { error: 'Invalid Razorpay webhook signature.' },
+        { status: 400 }
+      );
+    }
+
+    let eventPayload: RazorpayWebhookPayload;
+    try {
+      eventPayload = JSON.parse(rawBody) as RazorpayWebhookPayload;
+    } catch {
+      return NextResponse.json(
+        { error: 'Malformed JSON webhook body.' },
+        { status: 400 }
+      );
+    }
+
+    if (eventPayload.event !== 'payment.captured') {
+      return NextResponse.json({
+        received: true,
+        ignored_event: eventPayload.event ?? 'unknown',
+      });
+    }
+
+    const paymentEntity = eventPayload.payload?.payment?.entity;
+    const razorpayOrderId = paymentEntity?.order_id;
+    const razorpayPaymentId = paymentEntity?.id;
+
+    if (!razorpayOrderId || !razorpayPaymentId) {
+      return NextResponse.json(
+        { error: 'Missing payment order_id or payment id in webhook payload.' },
+        { status: 400 }
+      );
+    }
+
+    const supabaseAdmin = createAdminClient();
+
+    const { data: existingOrder, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, payment_status, razorpay_payment_id')
+      .eq('razorpay_order_id', razorpayOrderId)
+      .maybeSingle();
+
+    if (fetchError) {
+      return NextResponse.json(
+        { error: fetchError.message },
+        { status: 500 }
+      );
+    }
+
+    if (!existingOrder) {
+      return NextResponse.json({
+        received: true,
+        idempotent: false,
+        status: 'order_not_found',
+      });
+    }
+
+    if (existingOrder.payment_status === 'paid') {
+      return NextResponse.json({
+        received: true,
+        idempotent: true,
+        order_id: existingOrder.id,
+        payment_status: 'paid',
+      });
+    }
+
+    const { error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update({
+        payment_status: 'paid',
+        razorpay_payment_id: razorpayPaymentId,
+      })
+      .eq('id', existingOrder.id)
+      .neq('payment_status', 'paid');
+
+    if (updateError) {
+      return NextResponse.json(
+        { error: updateError.message },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({
+      received: true,
+      updated: true,
+      order_id: existingOrder.id,
+      payment_status: 'paid',
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Webhook processing failed.',
+      },
+      { status: 500 }
+    );
+  }
+}
