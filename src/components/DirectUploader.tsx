@@ -114,26 +114,40 @@ export default function DirectUploader({
 
     try {
       const supabase = createClient();
-      const sanitizedName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const storagePath = `uploads/${productSlug}-${Date.now()}-${sanitizedName}`;
       const contentType =
         selectedFile.type ||
         (isCdrFile ? 'application/octet-stream' : 'application/octet-stream');
 
+      const signedRes = await fetch('/api/storage/signed-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          folder: 'uploads',
+          productSlug,
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          contentType,
+        }),
+      });
+
+      const signedData = await signedRes.json();
+      if (!signedRes.ok || !signedData.path || !signedData.token) {
+        throw new Error(
+          signedData.error || 'Failed to obtain signed upload URL.'
+        );
+      }
+
       const { error: uploadError } = await supabase.storage
         .from('print-designs')
-        .upload(storagePath, selectedFile, {
+        .uploadToSignedUrl(signedData.path, signedData.token, selectedFile, {
           contentType,
-          upsert: false,
         });
 
       if (uploadError) {
         throw uploadError;
       }
 
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('print-designs').getPublicUrl(storagePath);
+      const publicUrl: string = signedData.publicUrl;
 
       setUploadedUrl(publicUrl);
       onUploadConfirmed({
@@ -326,7 +340,7 @@ export default function DirectUploader({
               {isUploading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Uploading to Print Storage...</span>
+                  <span>Uploading File...</span>
                 </>
               ) : (
                 <>

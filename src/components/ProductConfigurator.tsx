@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Check,
   Layers,
+  Loader2,
   Palette,
   Ruler,
   ShieldCheck,
@@ -23,6 +24,9 @@ interface ProductConfiguratorProps {
 }
 
 export default function ProductConfigurator({ product }: ProductConfiguratorProps) {
+  const router = useRouter();
+  const [navigatingMode, setNavigatingMode] = useState<'studio' | 'upload' | null>(null);
+
   const availableVariants = useMemo(() => {
     const active = (product.product_variants ?? []).filter((v) => v.is_available);
     return active.length > 0 ? active : product.product_variants ?? [];
@@ -370,20 +374,48 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
 
       {/* Studio & Direct Upload CTAs */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Link
-          href={studioBaseUrl}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+        <button
+          type="button"
+          disabled={navigatingMode !== null}
+          onClick={() => {
+            setNavigatingMode('studio');
+            router.push(studioBaseUrl);
+          }}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <Palette className="h-4 w-4" />
-          <span>Design in 2D Studio</span>
-        </Link>
-        <Link
-          href={`${studioBaseUrl}&tab=upload`}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50"
+          {navigatingMode === 'studio' ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Opening Studio...</span>
+            </>
+          ) : (
+            <>
+              <Palette className="h-4 w-4" />
+              <span>Design in 2D Studio</span>
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          disabled={navigatingMode !== null}
+          onClick={() => {
+            setNavigatingMode('upload');
+            router.push(`${studioBaseUrl}&tab=upload`);
+          }}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <UploadCloud className="h-4 w-4 text-blue-600" />
-          <span>Upload Print File (PDF/CDR)</span>
-        </Link>
+          {navigatingMode === 'upload' ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+              <span>Opening Uploader...</span>
+            </>
+          ) : (
+            <>
+              <UploadCloud className="h-4 w-4 text-blue-600" />
+              <span>Upload Print File (PDF/CDR)</span>
+            </>
+          )}
+        </button>
       </div>
 
       <div className="flex items-center gap-2 text-xs text-slate-500">

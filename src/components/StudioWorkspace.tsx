@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   FileCode2,
   FileText,
+  Loader2,
   Palette,
   ShoppingCart,
   UploadCloud,
@@ -385,16 +386,21 @@ export default function StudioWorkspace({
 
             <button
               type="button"
-              disabled={!confirmedDesign}
+              disabled={!confirmedDesign || addedFeedback}
               onClick={handleAddToCart}
               className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
-              <ShoppingCart className="h-4 w-4" />
-              <span>
-                {addedFeedback
-                  ? 'Redirecting to Cart...'
-                  : 'Add to Cart & Proceed'}
-              </span>
+              {addedFeedback ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Redirecting to Cart...</span>
+                </>
+              ) : (
+                <>
+                  <ShoppingCart className="h-4 w-4" />
+                  <span>Add to Cart &amp; Proceed</span>
+                </>
+              )}
             </button>
           </div>
         </aside>

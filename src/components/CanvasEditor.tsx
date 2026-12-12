@@ -541,22 +541,37 @@ export default function CanvasEditor({
 
       const supabase = createClient();
       const fileName = `${productSlug}-studio-${Date.now()}.png`;
-      const storagePath = `studio/${fileName}`;
+
+      const signedRes = await fetch('/api/storage/signed-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          folder: 'studio',
+          productSlug,
+          fileName,
+          fileSize: blob.size,
+          contentType: 'image/png',
+        }),
+      });
+
+      const signedData = await signedRes.json();
+      if (!signedRes.ok || !signedData.path || !signedData.token) {
+        throw new Error(
+          signedData.error || 'Failed to obtain signed upload URL.'
+        );
+      }
 
       const { error: uploadError } = await supabase.storage
         .from('print-designs')
-        .upload(storagePath, blob, {
+        .uploadToSignedUrl(signedData.path, signedData.token, blob, {
           contentType: 'image/png',
-          upsert: false,
         });
 
       if (uploadError) {
         throw uploadError;
       }
 
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('print-designs').getPublicUrl(storagePath);
+      const publicUrl: string = signedData.publicUrl;
 
       const serialized = canvas.toDatalessObject(['excludeFromExport']) as {
         objects?: Array<{ excludeFromExport?: boolean }>;
@@ -833,7 +848,7 @@ export default function CanvasEditor({
           {isExporting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Exporting 3x PNG &amp; Uploading...</span>
+              <span>Exporting 3x PNG &amp; Saving...</span>
             </>
           ) : (
             <>

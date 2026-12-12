@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { Inter } from 'next/font/google';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
+import TopProgressBar from '@/components/TopProgressBar';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'] });
@@ -20,6 +22,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${inter.className} flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased`}>
+        <Suspense fallback={null}>
+          <TopProgressBar />
+        </Suspense>
         <Navbar />
         <main className="flex-1">{children}</main>
         <footer className="border-t border-slate-200 bg-white">

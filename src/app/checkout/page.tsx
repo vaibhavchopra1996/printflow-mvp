@@ -66,6 +66,7 @@ export default function CheckoutPage() {
 
   const [razorpayLoaded, setRazorpayLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingPhase, setLoadingPhase] = useState<'initializing' | 'verifying' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
@@ -145,6 +146,7 @@ export default function CheckoutPage() {
 
     setErrorMsg(null);
     setSubmitting(true);
+    setLoadingPhase('initializing');
 
     try {
       const scriptReady = razorpayLoaded || (await ensureRazorpayScript());
@@ -204,9 +206,11 @@ export default function CheckoutPage() {
         modal: {
           ondismiss: () => {
             setSubmitting(false);
+            setLoadingPhase(null);
           },
         },
         handler: async (paymentResponse) => {
+          setLoadingPhase('verifying');
           try {
             const verifyRes = await fetch('/api/razorpay/verify', {
               method: 'POST',
@@ -235,6 +239,7 @@ export default function CheckoutPage() {
             );
           } finally {
             setSubmitting(false);
+            setLoadingPhase(null);
           }
         },
       });
@@ -244,12 +249,14 @@ export default function CheckoutPage() {
           failure.error?.description || 'Payment failed in Razorpay Checkout.'
         );
         setSubmitting(false);
+        setLoadingPhase(null);
       });
 
       rzp.open();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Checkout failed.');
       setSubmitting(false);
+      setLoadingPhase(null);
     }
   }
 
@@ -580,7 +587,11 @@ export default function CheckoutPage() {
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Processing Razorpay Payment...</span>
+                    <span>
+                      {loadingPhase === 'verifying'
+                        ? 'Verifying Payment...'
+                        : 'Initializing Razorpay...'}
+                    </span>
                   </>
                 ) : (
                   <>

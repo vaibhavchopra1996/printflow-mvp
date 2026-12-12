@@ -802,7 +802,11 @@ export default function AdminProductForm({
           {submitting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Saving Product &amp; Variants...</span>
+              <span>
+                {editingProduct
+                  ? 'Updating Product & Variants...'
+                  : 'Saving Product & Variants...'}
+              </span>
             </>
           ) : (
             <>

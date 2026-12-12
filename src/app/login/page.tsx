@@ -288,7 +288,9 @@ function LoginFormContent() {
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Authenticating...</span>
+                <span>
+                  {mode === 'signin' ? 'Signing in...' : 'Creating account...'}
+                </span>
               </>
             ) : (
               <>
