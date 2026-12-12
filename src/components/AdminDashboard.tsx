@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import AdminOrderTable from '@/components/AdminOrderTable';
 import AdminProductForm from '@/components/AdminProductForm';
+import { getProductPreviewImage } from '@/lib/constants';
 import { formatINR } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/client';
 import type { Order, ProductWithVariants } from '@/types/database';
@@ -230,9 +231,17 @@ export default function AdminDashboard({
                           <td className="px-4 py-4">
                             <div className="flex items-center gap-3">
                               <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
-                                {product.preview_image_url ? (
+                                {getProductPreviewImage(
+                                  product.category,
+                                  product.preview_image_url
+                                ) ? (
                                   <img
-                                    src={product.preview_image_url}
+                                    src={
+                                      getProductPreviewImage(
+                                        product.category,
+                                        product.preview_image_url
+                                      )!
+                                    }
                                     alt={product.name}
                                     className="h-full w-full object-cover"
                                   />
@@ -279,7 +288,10 @@ export default function AdminDashboard({
                           </td>
                           <td className="px-4 py-4 text-xs text-slate-600">
                             {(product.quantity_slabs ?? [])
-                              .map((s) => `${s.qty} (-${s.discount_pct}%)`)
+                              .map(
+                                (s) =>
+                                  `${s.qty ?? s.min_qty ?? 1} (-${s.discount_pct}%)`
+                              )
                               .join(', ')}
                           </td>
                           <td className="whitespace-nowrap px-4 py-4 text-right">

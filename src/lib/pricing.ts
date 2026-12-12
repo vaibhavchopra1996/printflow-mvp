@@ -18,24 +18,42 @@ export function roundCurrency(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function sortQuantitySlabs(slabs: QuantitySlab[] | null | undefined): QuantitySlab[] {
+export type NormalizedQuantitySlab = {
+  qty: number;
+  discount_pct: number;
+};
+
+export function sortQuantitySlabs(
+  slabs: QuantitySlab[] | null | undefined
+): NormalizedQuantitySlab[] {
   if (!slabs || slabs.length === 0) {
     return [{ qty: 1, discount_pct: 0 }];
   }
 
-  return [...slabs]
-    .filter((slab) => Number.isFinite(slab.qty) && slab.qty > 0 && Number.isFinite(slab.discount_pct))
+  const normalized = slabs
+    .map((slab) => ({
+      qty: Number(slab.qty ?? slab.min_qty),
+      discount_pct: Number(slab.discount_pct),
+    }))
+    .filter(
+      (slab) =>
+        Number.isFinite(slab.qty) &&
+        slab.qty > 0 &&
+        Number.isFinite(slab.discount_pct)
+    )
     .sort((a, b) => a.qty - b.qty);
+
+  return normalized.length > 0 ? normalized : [{ qty: 1, discount_pct: 0 }];
 }
 
 export function getApplicableSlab(
   slabs: QuantitySlab[] | null | undefined,
   quantity: number
-): QuantitySlab {
+): NormalizedQuantitySlab {
   const sorted = sortQuantitySlabs(slabs);
   const safeQty = Math.max(1, Math.floor(quantity));
 
-  let matched: QuantitySlab = { qty: sorted[0].qty, discount_pct: 0 };
+  let matched: NormalizedQuantitySlab = { qty: sorted[0].qty, discount_pct: 0 };
 
   for (const slab of sorted) {
     if (safeQty >= slab.qty) {

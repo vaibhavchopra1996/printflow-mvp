@@ -9,7 +9,8 @@ export type PaymentStatus = 'pending' | 'paid' | 'failed';
 export type OrderStatus = 'received' | 'printing' | 'dispatched' | 'delivered';
 
 export type QuantitySlab = {
-  qty: number;
+  qty?: number;
+  min_qty?: number;
   discount_pct: number;
 };
 

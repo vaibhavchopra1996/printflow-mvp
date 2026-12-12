@@ -192,8 +192,8 @@ export default function AdminProductForm({
       editingProduct.quantity_slabs && editingProduct.quantity_slabs.length > 0
         ? editingProduct.quantity_slabs.map((s) => ({
             localKey: makeKey('slab'),
-            qty: String(s.qty),
-            discount_pct: String(s.discount_pct),
+            qty: String(s.qty ?? s.min_qty ?? 1),
+            discount_pct: String(s.discount_pct ?? 0),
           }))
         : createDefaultSlabs();
     setSlabs(mappedSlabs);

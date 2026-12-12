@@ -22,8 +22,13 @@ import {
   Truck,
   UploadCloud,
 } from 'lucide-react';
-import { isValidPrintCategory, PRINT_CATEGORIES, type PrintCategory } from '@/lib/constants';
-import { formatINR } from '@/lib/pricing';
+import {
+  getProductPreviewImage,
+  isValidPrintCategory,
+  PRINT_CATEGORIES,
+  type PrintCategory,
+} from '@/lib/constants';
+import { formatINR, sortQuantitySlabs } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/server';
 import type { ProductWithVariants } from '@/types/database';
 
@@ -314,14 +319,16 @@ export default async function HomePage({
               const customSpecs = Array.isArray(product.custom_specs)
                 ? product.custom_specs.filter((s) => s?.key && s?.value)
                 : [];
-              const startingSlabQty =
-                product.quantity_slabs && product.quantity_slabs.length > 0
-                  ? Math.min(...product.quantity_slabs.map((s) => s.qty))
-                  : 1;
-              const maxDiscount =
-                product.quantity_slabs && product.quantity_slabs.length > 0
-                  ? Math.max(...product.quantity_slabs.map((s) => s.discount_pct))
-                  : 0;
+              const sortedSlabs = sortQuantitySlabs(product.quantity_slabs);
+              const startingSlabQty = sortedSlabs[0]?.qty ?? 1;
+              const maxDiscount = Math.max(
+                0,
+                ...sortedSlabs.map((s) => s.discount_pct)
+              );
+              const cardImageUrl = getProductPreviewImage(
+                product.category,
+                product.preview_image_url
+              );
 
               return (
                 <article
@@ -332,9 +339,9 @@ export default async function HomePage({
                     href={`/products/${product.slug}`}
                     className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100"
                   >
-                    {product.preview_image_url ? (
+                    {cardImageUrl ? (
                       <img
-                        src={product.preview_image_url}
+                        src={cardImageUrl}
                         alt={product.name}
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       />

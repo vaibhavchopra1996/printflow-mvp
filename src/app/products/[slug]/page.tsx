@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Layers, Maximize2, ShieldCheck, Truck } from 'lucide-react';
+import { getProductPreviewImage } from '@/lib/constants';
 import { createClient } from '@/lib/supabase/server';
 import ProductConfigurator from '@/components/ProductConfigurator';
 import type { ProductWithVariants } from '@/types/database';
@@ -28,6 +29,10 @@ export default async function ProductDetailPage({
   const customSpecs = Array.isArray(product.custom_specs)
     ? product.custom_specs.filter((s) => s?.key && s?.value)
     : [];
+  const heroImageUrl = getProductPreviewImage(
+    product.category,
+    product.preview_image_url
+  );
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -55,9 +60,9 @@ export default async function ProductDetailPage({
         <div className="space-y-6 lg:col-span-5">
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="relative aspect-[4/3] w-full bg-slate-100">
-              {product.preview_image_url ? (
+              {heroImageUrl ? (
                 <img
-                  src={product.preview_image_url}
+                  src={heroImageUrl}
                   alt={product.name}
                   className="h-full w-full object-cover"
                 />
