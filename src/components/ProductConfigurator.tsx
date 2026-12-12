@@ -10,6 +10,7 @@ import {
   Ruler,
   ShieldCheck,
   Sparkles,
+  Truck,
   UploadCloud,
 } from 'lucide-react';
 import {
@@ -107,6 +108,21 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
 
   return (
     <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            Configure Specifications &amp; Bulk Quantity
+          </h2>
+          <p className="text-xs text-slate-500">
+            Live variant pricing, slab discounts, and 18% GST calculation.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+          <Truck className="h-3.5 w-3.5" />
+          All India Delivery
+        </span>
+      </div>
+
       {/* Paper GSM Selector */}
       {availableVariants.length > 0 && (
         <div className="space-y-5">
@@ -234,6 +250,28 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
               })}
             </div>
           </div>
+          {/* Selected Variant Custom Specs */}
+          {Array.isArray(selectedVariant?.custom_specs) &&
+            selectedVariant.custom_specs.filter((s) => s?.key && s?.value).length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Selected Variant Specifications
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {selectedVariant.custom_specs
+                    .filter((s) => s?.key && s?.value)
+                    .map((spec, idx) => (
+                      <span
+                        key={`${spec.key}-${idx}`}
+                        className="rounded-md bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm"
+                      >
+                        <strong className="text-slate-900">{spec.key}:</strong>{' '}
+                        {spec.value}
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
         </div>
       )}
 

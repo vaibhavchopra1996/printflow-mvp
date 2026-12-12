@@ -13,6 +13,7 @@ import {
   Plus,
   ShoppingBag,
   Trash2,
+  Truck,
 } from 'lucide-react';
 import { formatINR, roundCurrency } from '@/lib/pricing';
 import { useCartStore } from '@/store/useCartStore';
@@ -255,9 +256,15 @@ export default function CartPage() {
           {/* Cart Totals Sidebar */}
           <aside className="lg:col-span-4">
             <div className="sticky top-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-lg font-bold text-slate-900">
-                Order Summary
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Order Summary
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                  <Truck className="h-3 w-3" />
+                  All India Delivery
+                </span>
+              </div>
 
               <div className="mt-4 space-y-2.5 text-sm">
                 <div className="flex justify-between text-slate-600">

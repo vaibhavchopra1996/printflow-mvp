@@ -12,6 +12,7 @@ import {
   Lock,
   PackageCheck,
   ShoppingBag,
+  Truck,
 } from 'lucide-react';
 import { formatINR, roundCurrency } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/client';
@@ -525,9 +526,15 @@ export default function CheckoutPage() {
           {/* Payment Summary */}
           <aside className="lg:col-span-5">
             <div className="sticky top-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-lg font-bold text-slate-900">
-                Print Items ({items.length})
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Print Items ({items.length})
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                  <Truck className="h-3 w-3" />
+                  All India Delivery
+                </span>
+              </div>
 
               <div className="mt-4 max-h-64 space-y-3 overflow-y-auto pr-1">
                 {items.map((item) => (

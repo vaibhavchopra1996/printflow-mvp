@@ -253,9 +253,14 @@ export default function AdminDashboard({
                             </div>
                           </td>
                           <td className="px-4 py-4">
-                            <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-700">
-                              {product.category.replace('-', ' ')}
+                            <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                              {product.category}
                             </span>
+                            {product.template_png_url && (
+                              <span className="mt-1 block text-[11px] font-semibold text-emerald-700">
+                                PNG Cutout Ready
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-4 font-bold text-slate-900">
                             {formatINR(Number(product.base_unit_price))}

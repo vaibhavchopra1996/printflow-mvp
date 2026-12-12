@@ -14,6 +14,8 @@ import {
   ArrowUp,
   Bold,
   CheckCircle2,
+  Eye,
+  EyeOff,
   ImagePlus,
   Italic,
   Loader2,
@@ -39,6 +41,7 @@ interface CanvasEditorProps {
   canvasHeightPx: number;
   productSlug: string;
   productName: string;
+  templatePngUrl?: string | null;
   initialCanvasJson?: Record<string, unknown> | null;
   onDesignConfirmed: (result: CanvasConfirmResult) => void;
 }
@@ -64,6 +67,7 @@ export default function CanvasEditor({
   canvasHeightPx,
   productSlug,
   productName,
+  templatePngUrl = null,
   initialCanvasJson = null,
   onDesignConfirmed,
 }: CanvasEditorProps) {
@@ -71,10 +75,13 @@ export default function CanvasEditor({
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
   const bleedGuideRef = useRef<Rect | null>(null);
+  const shapeOverlayRef = useRef<FabricImage | null>(null);
+  const showShapeGuideRef = useRef<boolean>(true);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [hasSelection, setHasSelection] = useState(false);
   const [selectedIsText, setSelectedIsText] = useState(false);
+  const [showShapeGuide, setShowShapeGuide] = useState(true);
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState('Inter');
   const [fontSize, setFontSize] = useState(42);
@@ -94,7 +101,11 @@ export default function CanvasEditor({
 
   function syncSelectionState(canvas: Canvas) {
     const active = canvas.getActiveObject();
-    if (!active || active === bleedGuideRef.current) {
+    if (
+      !active ||
+      active === bleedGuideRef.current ||
+      active === shapeOverlayRef.current
+    ) {
       setHasSelection(false);
       setSelectedIsText(false);
       setTextValue('');
@@ -120,13 +131,19 @@ export default function CanvasEditor({
   }
 
   function keepBleedGuideOnTop(canvas: Canvas) {
+    const shapeOverlay = shapeOverlayRef.current;
+    if (shapeOverlay) {
+      canvas.bringObjectToFront(shapeOverlay);
+    }
     const guide = bleedGuideRef.current;
     if (guide) {
       canvas.bringObjectToFront(guide);
     }
     const userObjects = canvas
       .getObjects()
-      .filter((obj) => obj !== bleedGuideRef.current);
+      .filter(
+        (obj) => obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current
+      );
     setObjectCount(userObjects.length);
   }
 
@@ -162,6 +179,39 @@ export default function CanvasEditor({
     canvas.add(bleedGuide);
 
     let isCancelled = false;
+
+    const loadShapeOverlay = async () => {
+      if (!templatePngUrl) return;
+      try {
+        const shapeImg = await FabricImage.fromURL(templatePngUrl, {
+          crossOrigin: 'anonymous',
+        });
+        if (isCancelled) return;
+        const imgW = shapeImg.width || canvasWidthPx;
+        const imgH = shapeImg.height || canvasHeightPx;
+        const fitScale = Math.min(canvasWidthPx / imgW, canvasHeightPx / imgH);
+
+        shapeImg.set({
+          left: canvasWidthPx / 2,
+          top: canvasHeightPx / 2,
+          originX: 'center',
+          originY: 'center',
+          scaleX: fitScale,
+          scaleY: fitScale,
+          selectable: false,
+          evented: false,
+          excludeFromExport: true,
+          visible: showShapeGuideRef.current,
+        });
+
+        shapeOverlayRef.current = shapeImg;
+        canvas.add(shapeImg);
+        keepBleedGuideOnTop(canvas);
+        canvas.requestRenderAll();
+      } catch {
+        // Ignore shape overlay load error so editor remains usable
+      }
+    };
 
     const addDefaultStarterText = () => {
       const starterTitle = new IText(productName, {
@@ -204,17 +254,20 @@ export default function CanvasEditor({
           }
           keepBleedGuideOnTop(canvas);
           canvas.renderAll();
+          loadShapeOverlay();
         })
         .catch(() => {
           if (isCancelled) return;
           addDefaultStarterText();
           keepBleedGuideOnTop(canvas);
           canvas.renderAll();
+          loadShapeOverlay();
         });
     } else {
       addDefaultStarterText();
       keepBleedGuideOnTop(canvas);
       canvas.renderAll();
+      loadShapeOverlay();
     }
 
     const updateResponsiveScale = () => {
@@ -272,7 +325,12 @@ export default function CanvasEditor({
       }
 
       const active = canvas.getActiveObject();
-      if (!active || active === bleedGuideRef.current) return;
+      if (
+        !active ||
+        active === bleedGuideRef.current ||
+        active === shapeOverlayRef.current
+      )
+        return;
       if (isTextObject(active) && active.isEditing) return;
 
       e.preventDefault();
@@ -290,8 +348,9 @@ export default function CanvasEditor({
       canvas.dispose();
       fabricRef.current = null;
       bleedGuideRef.current = null;
+      shapeOverlayRef.current = null;
     };
-  }, [bleedInset, canvasHeightPx, canvasWidthPx, initialCanvasJson, productName]);
+  }, [bleedInset, canvasHeightPx, canvasWidthPx, initialCanvasJson, productName, templatePngUrl]);
 
   function handleAddText() {
     const canvas = fabricRef.current;
@@ -493,7 +552,7 @@ export default function CanvasEditor({
     if (!canvas) return;
     const objects = [...canvas.getObjects()];
     objects.forEach((obj) => {
-      if (obj !== bleedGuideRef.current) {
+      if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
         canvas.remove(obj);
       }
     });
@@ -505,14 +564,29 @@ export default function CanvasEditor({
     setConfirmedUrl(null);
   }
 
+  function handleToggleShapeGuide() {
+    const next = !showShapeGuide;
+    setShowShapeGuide(next);
+    showShapeGuideRef.current = next;
+    const canvas = fabricRef.current;
+    const shapeOverlay = shapeOverlayRef.current;
+    if (canvas && shapeOverlay) {
+      shapeOverlay.set('visible', next);
+      canvas.requestRenderAll();
+    }
+  }
+
   async function handleConfirmDesign() {
     const canvas = fabricRef.current;
     const guide = bleedGuideRef.current;
+    const shapeOverlay = shapeOverlayRef.current;
     if (!canvas) return;
 
     const userObjects = canvas
       .getObjects()
-      .filter((obj) => obj !== bleedGuideRef.current);
+      .filter(
+        (obj) => obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current
+      );
     if (userObjects.length === 0) {
       setErrorMsg('Add at least one text element or logo before confirming.');
       return;
@@ -526,13 +600,17 @@ export default function CanvasEditor({
       if (guide) {
         guide.set('visible', false);
       }
+      if (shapeOverlay) {
+        shapeOverlay.set('visible', false);
+      }
       canvas.renderAll();
 
       const blob = await canvas.toBlob({
         format: 'png',
         multiplier: 3,
         quality: 1,
-        filter: (obj) => !obj.excludeFromExport && obj !== guide,
+        filter: (obj) =>
+          !obj.excludeFromExport && obj !== guide && obj !== shapeOverlay,
       });
 
       if (!blob) {
@@ -610,6 +688,9 @@ export default function CanvasEditor({
     } finally {
       if (guide) {
         guide.set('visible', true);
+      }
+      if (shapeOverlay) {
+        shapeOverlay.set('visible', showShapeGuideRef.current);
       }
       canvas.renderAll();
       setIsExporting(false);
@@ -703,6 +784,25 @@ export default function CanvasEditor({
           <Trash2 className="h-3.5 w-3.5" />
           <span>Delete</span>
         </button>
+
+        {templatePngUrl && (
+          <button
+            type="button"
+            onClick={handleToggleShapeGuide}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              showShapeGuide
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {showShapeGuide ? (
+              <Eye className="h-3.5 w-3.5" />
+            ) : (
+              <EyeOff className="h-3.5 w-3.5" />
+            )}
+            <span>{showShapeGuide ? 'Hide Shape Guide' : 'Show Shape Guide'}</span>
+          </button>
+        )}
 
         <button
           type="button"

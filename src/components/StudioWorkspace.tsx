@@ -209,6 +209,7 @@ export default function StudioWorkspace({
                 canvasHeightPx={product.canvas_height_px}
                 productSlug={product.slug}
                 productName={product.name}
+                templatePngUrl={product.template_png_url ?? null}
                 initialCanvasJson={activeReEditCanvasJson}
                 onDesignConfirmed={(result) => {
                   setAddedFeedback(false);

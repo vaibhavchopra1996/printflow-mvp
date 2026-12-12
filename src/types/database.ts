@@ -1,11 +1,8 @@
+import type { PrintCategory } from '@/lib/constants';
+
 export type UserRole = 'customer' | 'admin';
 
-export type ProductCategory =
-  | 'visiting-cards'
-  | 't-shirts'
-  | 'mugs'
-  | 'banners'
-  | 'brochures';
+export type ProductCategory = PrintCategory;
 
 export type PaymentStatus = 'pending' | 'paid' | 'failed';
 
@@ -14,6 +11,11 @@ export type OrderStatus = 'received' | 'printing' | 'dispatched' | 'delivered';
 export type QuantitySlab = {
   qty: number;
   discount_pct: number;
+};
+
+export type CustomSpec = {
+  key: string;
+  value: string;
 };
 
 export type Profile = {
@@ -35,6 +37,8 @@ export type Product = {
   canvas_width_px: number;
   canvas_height_px: number;
   preview_image_url: string | null;
+  template_png_url?: string | null;
+  custom_specs?: CustomSpec[] | null;
   quantity_slabs: QuantitySlab[];
   is_active: boolean;
   created_at: string;
@@ -47,6 +51,7 @@ export type ProductVariant = {
   finish: string;
   dimensions: string | null;
   price_modifier: number;
+  custom_specs?: CustomSpec[] | null;
   is_available: boolean;
 };
 
@@ -140,6 +145,8 @@ export type Database = {
           canvas_width_px?: number;
           canvas_height_px?: number;
           preview_image_url?: string | null;
+          template_png_url?: string | null;
+          custom_specs?: CustomSpec[] | null;
           quantity_slabs?: QuantitySlab[];
           is_active?: boolean;
           created_at?: string;
@@ -154,6 +161,8 @@ export type Database = {
           canvas_width_px?: number;
           canvas_height_px?: number;
           preview_image_url?: string | null;
+          template_png_url?: string | null;
+          custom_specs?: CustomSpec[] | null;
           quantity_slabs?: QuantitySlab[];
           is_active?: boolean;
           created_at?: string;
@@ -169,6 +178,7 @@ export type Database = {
           finish: string;
           dimensions?: string | null;
           price_modifier?: number;
+          custom_specs?: CustomSpec[] | null;
           is_available?: boolean;
         };
         Update: {
@@ -178,6 +188,7 @@ export type Database = {
           finish?: string;
           dimensions?: string | null;
           price_modifier?: number;
+          custom_specs?: CustomSpec[] | null;
           is_available?: boolean;
         };
         Relationships: [

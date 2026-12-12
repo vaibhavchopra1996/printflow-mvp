@@ -6,7 +6,7 @@ const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.pdf', '.cdr']);
 
 const SignedUploadSchema = z.object({
-  folder: z.enum(['studio', 'uploads']),
+  folder: z.enum(['studio', 'uploads', 'templates']),
   productSlug: z
     .string()
     .min(1)
