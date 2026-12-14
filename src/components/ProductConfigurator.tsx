@@ -97,15 +97,20 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
     if (next) setSelectedVariantId(next.id);
   }
 
+  const safeQuantity = Math.max(
+    minSlabQty,
+    Math.min(maxOrderQty, quantity || minSlabQty)
+  );
+
   const pricing = useMemo(
     () =>
       calculatePricing({
         baseUnitPrice: Number(product.base_unit_price),
         variant: selectedVariant,
         slabs: sortedSlabs,
-        quantity,
+        quantity: safeQuantity,
       }),
-    [product.base_unit_price, selectedVariant, sortedSlabs, quantity]
+    [product.base_unit_price, selectedVariant, sortedSlabs, safeQuantity]
   );
 
   const studioBaseUrl = selectedVariant
@@ -351,8 +356,13 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
             step={1}
             value={quantity}
             onChange={(e) => {
-              const val = parseInt(e.target.value, 10);
-              setQuantity(Number.isFinite(val) ? val : minSlabQty);
+              let val = parseInt(e.target.value, 10);
+              if (Number.isFinite(val)) {
+                if (val > maxOrderQty) val = maxOrderQty;
+                setQuantity(val);
+              } else {
+                setQuantity(minSlabQty);
+              }
             }}
             onBlur={() => setQuantity((prev) => clampQuantity(prev))}
             className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
