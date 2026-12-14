@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Layers, Mail, MapPin, Phone, Truck } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import TopProgressBar from '@/components/TopProgressBar';
+import FooterAdminLink from '@/components/FooterAdminLink';
 import { NAVBAR_QUICK_CATEGORIES } from '@/lib/constants';
 import './globals.css';
 
@@ -100,9 +101,7 @@ export default function RootLayout({
                   <Link href="/orders" className="hover:text-slate-900">
                     Track Orders
                   </Link>
-                  <Link href="/admin" className="hover:text-slate-900">
-                    Print Queue Admin
-                  </Link>
+                  <FooterAdminLink />
                 </div>
               </div>
             </div>

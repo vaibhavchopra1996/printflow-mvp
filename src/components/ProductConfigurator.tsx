@@ -38,10 +38,18 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
     [product.quantity_slabs]
   );
 
+  const minSlabQty = sortedSlabs[0]?.qty ?? 1;
+  const maxOrderQty = 100000;
+
+  function clampQuantity(value: number): number {
+    if (!Number.isFinite(value)) return minSlabQty;
+    return Math.min(maxOrderQty, Math.max(minSlabQty, Math.floor(value)));
+  }
+
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     availableVariants[0]?.id ?? ''
   );
-  const [quantity, setQuantity] = useState<number>(sortedSlabs[0]?.qty ?? 100);
+  const [quantity, setQuantity] = useState<number>(minSlabQty);
 
   const selectedVariant: ProductVariant | null = useMemo(() => {
     return (
@@ -328,7 +336,7 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           })}
         </div>
 
-        <div className="mt-3 flex items-center gap-3">
+        <div className="mt-3 flex flex-wrap items-center gap-3">
           <label
             htmlFor="custom-qty"
             className="text-xs font-semibold text-slate-600"
@@ -338,17 +346,20 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           <input
             id="custom-qty"
             type="number"
-            min={1}
+            min={minSlabQty}
+            max={maxOrderQty}
             step={1}
             value={quantity}
             onChange={(e) => {
               const val = parseInt(e.target.value, 10);
-              setQuantity(Number.isFinite(val) && val > 0 ? val : 1);
+              setQuantity(Number.isFinite(val) ? val : minSlabQty);
             }}
+            onBlur={() => setQuantity((prev) => clampQuantity(prev))}
             className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
           />
           <span className="text-xs text-slate-500">
-            Canvas: {product.canvas_width_px} &times; {product.canvas_height_px} px
+            Min {minSlabQty} &middot; Max {maxOrderQty.toLocaleString('en-IN')} &middot;{' '}
+            {product.canvas_width_px} &times; {product.canvas_height_px} px
           </span>
         </div>
       </div>
@@ -416,8 +427,15 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           type="button"
           disabled={navigatingMode !== null}
           onClick={() => {
+            const clamped = clampQuantity(quantity);
+            setQuantity(clamped);
             setNavigatingMode('studio');
-            router.push(studioBaseUrl);
+            const targetUrl = selectedVariant
+              ? `/studio/${product.slug}?variantId=${encodeURIComponent(
+                  selectedVariant.id
+                )}&qty=${clamped}`
+              : `/studio/${product.slug}?qty=${clamped}`;
+            router.push(targetUrl);
           }}
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -437,8 +455,15 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           type="button"
           disabled={navigatingMode !== null}
           onClick={() => {
+            const clamped = clampQuantity(quantity);
+            setQuantity(clamped);
             setNavigatingMode('upload');
-            router.push(`${studioBaseUrl}&tab=upload`);
+            const targetUrl = selectedVariant
+              ? `/studio/${product.slug}?variantId=${encodeURIComponent(
+                  selectedVariant.id
+                )}&qty=${clamped}&tab=upload`
+              : `/studio/${product.slug}?qty=${clamped}&tab=upload`;
+            router.push(targetUrl);
           }}
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
         >

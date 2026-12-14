@@ -20,7 +20,7 @@ const ShippingAddressSchema = z.object({
 const CartItemSchema = z.object({
   product_id: z.string().uuid(),
   variant_id: z.string().min(1),
-  quantity: z.number().int().min(1),
+  quantity: z.number().int().min(1).max(100000),
   design_file_url: z.string().url(),
   print_file_url: z.string().url().optional(),
   design_file_name: z.string().min(1),

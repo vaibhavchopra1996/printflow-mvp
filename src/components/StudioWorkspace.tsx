@@ -67,6 +67,14 @@ export default function StudioWorkspace({
     [product.quantity_slabs]
   );
 
+  const minSlabQty = sortedSlabs[0]?.qty ?? 1;
+  const maxOrderQty = 100000;
+
+  function clampQuantity(value: number): number {
+    if (!Number.isFinite(value)) return minSlabQty;
+    return Math.min(maxOrderQty, Math.max(minSlabQty, Math.floor(value)));
+  }
+
   const [activeTab, setActiveTab] = useState<'studio' | 'upload'>(initialTab);
   const [selectedVariantId, setSelectedVariantId] = useState<string>(() => {
     if (initialVariantId && availableVariants.some((v) => v.id === initialVariantId)) {
@@ -76,9 +84,9 @@ export default function StudioWorkspace({
   });
   const [quantity, setQuantity] = useState<number>(() => {
     if (initialQty && Number.isFinite(initialQty) && initialQty > 0) {
-      return Math.floor(initialQty);
+      return Math.min(maxOrderQty, Math.max(minSlabQty, Math.floor(initialQty)));
     }
-    return sortedSlabs[0]?.qty ?? 100;
+    return minSlabQty;
   });
   const [confirmedDesign, setConfirmedDesign] =
     useState<ConfirmedDesignState | null>(null);
@@ -156,9 +164,9 @@ export default function StudioWorkspace({
     .endsWith('.pdf');
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-7xl overflow-x-hidden px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <Link
             href={`/products/${product.slug}`}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-blue-600"
@@ -166,12 +174,12 @@ export default function StudioWorkspace({
             <ArrowLeft className="h-4 w-4" />
             <span>Back to {product.name}</span>
           </Link>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+          <h1 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
             Customize Artwork &mdash; {product.name}
           </h1>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+        <div className="flex w-full flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:inline-flex sm:w-auto">
           <button
             type="button"
             onClick={() => setActiveTab('studio')}
@@ -199,10 +207,10 @@ export default function StudioWorkspace({
         </div>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
         {/* Left: Active Workspace Tab */}
-        <div className="lg:col-span-8">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="min-w-0 w-full max-w-full overflow-x-hidden lg:col-span-8">
+          <div className="w-full max-w-full overflow-x-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
             {activeTab === 'studio' ? (
               <CanvasEditor
                 canvasWidthPx={product.canvas_width_px}
@@ -241,8 +249,8 @@ export default function StudioWorkspace({
         </div>
 
         {/* Right: Print Job Configuration & Add to Cart */}
-        <aside className="space-y-5 lg:col-span-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <aside className="min-w-0 w-full max-w-full space-y-5 lg:col-span-4">
+          <div className="mx-auto w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <h2 className="text-base font-bold text-slate-900">
               Print Job Summary
             </h2>
@@ -298,13 +306,15 @@ export default function StudioWorkspace({
               </div>
               <input
                 type="number"
-                min={1}
+                min={minSlabQty}
+                max={maxOrderQty}
                 step={1}
                 value={quantity}
                 onChange={(e) => {
                   const val = parseInt(e.target.value, 10);
-                  setQuantity(Number.isFinite(val) && val > 0 ? val : 1);
+                  setQuantity(Number.isFinite(val) ? val : minSlabQty);
                 }}
+                onBlur={() => setQuantity((prev) => clampQuantity(prev))}
                 className="mt-2.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>

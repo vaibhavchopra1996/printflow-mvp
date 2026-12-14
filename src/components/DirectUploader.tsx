@@ -13,6 +13,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+const UPLOAD_TIMEOUT_MS = 20000;
 const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.cdr'];
 
 export interface DirectUploadResult {
@@ -112,42 +113,61 @@ export default function DirectUploader({
     setErrorMsg(null);
     setIsUploading(true);
 
+    const controller = new AbortController();
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+        reject(
+          new Error(
+            'Upload timed out after 20 seconds. Please check your connection and retry.'
+          )
+        );
+      }, UPLOAD_TIMEOUT_MS);
+    });
+
     try {
       const supabase = createClient();
       const contentType =
         selectedFile.type ||
         (isCdrFile ? 'application/octet-stream' : 'application/octet-stream');
 
-      const signedRes = await fetch('/api/storage/signed-upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          folder: 'uploads',
-          productSlug,
-          fileName: selectedFile.name,
-          fileSize: selectedFile.size,
-          contentType,
-        }),
-      });
-
-      const signedData = await signedRes.json();
-      if (!signedRes.ok || !signedData.path || !signedData.token) {
-        throw new Error(
-          signedData.error || 'Failed to obtain signed upload URL.'
-        );
-      }
-
-      const { error: uploadError } = await supabase.storage
-        .from('print-designs')
-        .uploadToSignedUrl(signedData.path, signedData.token, selectedFile, {
-          contentType,
+      const uploadFlow = (async () => {
+        const signedRes = await fetch('/api/storage/signed-upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            folder: 'uploads',
+            productSlug,
+            fileName: selectedFile.name,
+            fileSize: selectedFile.size,
+            contentType,
+          }),
         });
 
-      if (uploadError) {
-        throw uploadError;
-      }
+        const signedData = await signedRes.json();
+        if (!signedRes.ok || !signedData.path || !signedData.token) {
+          throw new Error(
+            signedData.error || 'Failed to obtain signed upload URL.'
+          );
+        }
 
-      const publicUrl: string = signedData.publicUrl;
+        const { error: uploadError } = await supabase.storage
+          .from('print-designs')
+          .uploadToSignedUrl(signedData.path, signedData.token, selectedFile, {
+            contentType,
+          });
+
+        if (uploadError) {
+          throw uploadError;
+        }
+
+        return signedData.publicUrl as string;
+      })();
+
+      const publicUrl = await Promise.race([uploadFlow, timeoutPromise]);
 
       setUploadedUrl(publicUrl);
       onUploadConfirmed({
@@ -156,12 +176,21 @@ export default function DirectUploader({
         previewThumbnailUrl: isImageFile ? publicUrl : null,
       });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Failed to upload file to Supabase Storage.'
-      );
+      if (err instanceof Error && err.name === 'AbortError') {
+        setErrorMsg(
+          'Upload timed out after 20 seconds. Please check your connection and retry.'
+        );
+      } else {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'Failed to upload file to Supabase Storage. Please retry.'
+        );
+      }
     } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
       setIsUploading(false);
     }
   }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
 import { z } from 'zod';
-import { calculatePricing, roundCurrency } from '@/lib/pricing';
+import { calculatePricing, roundCurrency, sortQuantitySlabs } from '@/lib/pricing';
 import { createAdminClient } from '@/lib/supabase/server';
 import type { OrderItem, ProductWithVariants } from '@/types/database';
 
@@ -10,7 +10,7 @@ const PRICE_TOLERANCE = 0.01;
 const CartItemSchema = z.object({
   product_id: z.string().uuid(),
   variant_id: z.string().min(1),
-  quantity: z.number().int().min(1),
+  quantity: z.number().int().min(1).max(100000),
   design_file_url: z.string().url(),
   print_file_url: z.string().url().optional(),
   design_file_name: z.string().min(1),
@@ -107,6 +107,16 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error: `Selected variant for ${product.name} is no longer available.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const minSlabQty = sortQuantitySlabs(product.quantity_slabs)[0]?.qty ?? 1;
+      if (reqItem.quantity < minSlabQty || reqItem.quantity > 100000) {
+        return NextResponse.json(
+          {
+            error: `Quantity for ${product.name} must be between ${minSlabQty} and 100000.`,
           },
           { status: 400 }
         );

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/server';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.pdf', '.cdr']);
+const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.cdr']);
 
 const SignedUploadSchema = z.object({
   folder: z.enum(['studio', 'uploads', 'templates']),

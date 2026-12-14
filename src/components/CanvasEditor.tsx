@@ -19,7 +19,9 @@ import {
   ImagePlus,
   Italic,
   Loader2,
+  Minus,
   Palette,
+  Plus,
   RotateCcw,
   Trash2,
   Type,
@@ -58,8 +60,106 @@ const FONT_FAMILIES = [
   'Trebuchet MS',
 ];
 
+const QUICK_COLOR_SWATCHES: { name: string; hex: string }[] = [
+  { name: 'Black', hex: '#000000' },
+  { name: 'White', hex: '#FFFFFF' },
+  { name: 'Red', hex: '#DC2626' },
+  { name: 'Royal Blue', hex: '#2563EB' },
+  { name: 'Emerald', hex: '#059669' },
+  { name: 'Gold', hex: '#D97706' },
+  { name: 'Navy', hex: '#1E3A8A' },
+];
+
+const UPLOAD_TIMEOUT_MS = 20000;
+
 function isTextObject(obj: FabricObject | null | undefined): obj is IText {
-  return Boolean(obj && (obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox'));
+  return Boolean(
+    obj &&
+      (obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox')
+  );
+}
+
+function applyTouchControls(obj: FabricObject): void {
+  obj.set({
+    cornerSize: 14,
+    touchCornerSize: 24,
+    transparentCorners: false,
+    cornerColor: '#2563EB',
+    cornerStrokeColor: '#FFFFFF',
+    borderColor: '#2563EB',
+  });
+}
+
+async function uploadBlobViaSignedUrl(params: {
+  folder: 'studio' | 'uploads' | 'templates';
+  productSlug: string;
+  fileName: string;
+  blob: Blob;
+  contentType: string;
+}): Promise<string> {
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      reject(
+        new Error(
+          'Storage upload timed out after 20 seconds. Please check your connection and retry.'
+        )
+      );
+    }, UPLOAD_TIMEOUT_MS);
+  });
+
+  const uploadTask = (async () => {
+    const signedRes = await fetch('/api/storage/signed-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        folder: params.folder,
+        productSlug: params.productSlug,
+        fileName: params.fileName,
+        fileSize: params.blob.size,
+        contentType: params.contentType,
+      }),
+    });
+
+    const signedData = await signedRes.json();
+    if (!signedRes.ok || !signedData.path || !signedData.token) {
+      throw new Error(
+        signedData.error || 'Failed to obtain signed upload URL.'
+      );
+    }
+
+    const supabase = createClient();
+    const { error: uploadError } = await supabase.storage
+      .from('print-designs')
+      .uploadToSignedUrl(signedData.path, signedData.token, params.blob, {
+        contentType: params.contentType,
+      });
+
+    if (uploadError) {
+      throw uploadError;
+    }
+
+    return signedData.publicUrl as string;
+  })();
+
+  try {
+    return await Promise.race([uploadTask, timeoutPromise]);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        'Storage upload timed out after 20 seconds. Please check your connection and retry.'
+      );
+    }
+    throw err;
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
 }
 
 export default function CanvasEditor({
@@ -90,6 +190,7 @@ export default function CanvasEditor({
   const [fillColor, setFillColor] = useState('#0f172a');
   const [bgColor, setBgColor] = useState('#ffffff');
   const [objectCount, setObjectCount] = useState(0);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedUrl, setConfirmedUrl] = useState<string | null>(null);
@@ -224,16 +325,21 @@ export default function CanvasEditor({
         fontWeight: 'bold',
         fill: '#0f172a',
       });
+      applyTouchControls(starterTitle);
 
-      const starterSubtitle = new IText('Double-click to edit or add your logo', {
-        left: canvasWidthPx / 2,
-        top: canvasHeightPx * 0.56,
-        originX: 'center',
-        originY: 'center',
-        fontFamily: 'Inter',
-        fontSize: Math.max(18, Math.round(canvasHeightPx * 0.042)),
-        fill: '#475569',
-      });
+      const starterSubtitle = new IText(
+        'Double-click to edit or add your logo',
+        {
+          left: canvasWidthPx / 2,
+          top: canvasHeightPx * 0.56,
+          originX: 'center',
+          originY: 'center',
+          fontFamily: 'Inter',
+          fontSize: Math.max(18, Math.round(canvasHeightPx * 0.042)),
+          fill: '#475569',
+        }
+      );
+      applyTouchControls(starterSubtitle);
 
       canvas.add(starterTitle, starterSubtitle);
     };
@@ -246,6 +352,11 @@ export default function CanvasEditor({
         .loadFromJSON(initialCanvasJson)
         .then(() => {
           if (isCancelled) return;
+          canvas.getObjects().forEach((obj) => {
+            if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
+              applyTouchControls(obj);
+            }
+          });
           if (!canvas.contains(bleedGuide)) {
             canvas.add(bleedGuide);
           }
@@ -271,7 +382,7 @@ export default function CanvasEditor({
     }
 
     const updateResponsiveScale = () => {
-      const availableWidth = Math.max(280, wrapper.clientWidth - 24);
+      const availableWidth = Math.max(200, wrapper.clientWidth - 16);
       const maxHeight = 520;
       const scale = Math.min(
         availableWidth / canvasWidthPx,
@@ -350,7 +461,14 @@ export default function CanvasEditor({
       bleedGuideRef.current = null;
       shapeOverlayRef.current = null;
     };
-  }, [bleedInset, canvasHeightPx, canvasWidthPx, initialCanvasJson, productName, templatePngUrl]);
+  }, [
+    bleedInset,
+    canvasHeightPx,
+    canvasWidthPx,
+    initialCanvasJson,
+    productName,
+    templatePngUrl,
+  ]);
 
   function handleAddText() {
     const canvas = fabricRef.current;
@@ -367,6 +485,7 @@ export default function CanvasEditor({
       fontStyle: isItalic ? 'italic' : 'normal',
       fill: fillColor,
     });
+    applyTouchControls(text);
 
     canvas.add(text);
     canvas.setActiveObject(text);
@@ -444,7 +563,11 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
-    if (active && active !== bleedGuideRef.current) {
+    if (
+      active &&
+      active !== bleedGuideRef.current &&
+      active !== shapeOverlayRef.current
+    ) {
       active.set('fill', nextColor);
       canvas.requestRenderAll();
       setConfirmedUrl(null);
@@ -460,54 +583,79 @@ export default function CanvasEditor({
     setConfirmedUrl(null);
   }
 
-  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setErrorMsg('Please select a PNG, JPG, SVG, or WebP logo file.');
+    const lowerName = file.name.toLowerCase();
+    const isAllowedImage =
+      lowerName.endsWith('.png') ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.webp');
+
+    if (!isAllowedImage) {
+      setErrorMsg('Please select a PNG, JPG, or WebP logo/picture file.');
       return;
     }
 
+    if (file.size > 25 * 1024 * 1024) {
+      setErrorMsg('Logo/image file must be 25MB or smaller.');
+      return;
+    }
+
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+
     setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result;
-      if (typeof dataUrl !== 'string') return;
-      const canvas = fabricRef.current;
-      if (!canvas) return;
+    setIsUploadingLogo(true);
 
-      try {
-        const img = await FabricImage.fromURL(dataUrl);
-        const safeWidth = canvasWidthPx - bleedInset * 4;
-        const safeHeight = canvasHeightPx - bleedInset * 4;
-        const imgW = img.width || 200;
-        const imgH = img.height || 200;
-        const scale = Math.min(safeWidth / imgW, safeHeight / imgH, 1) * 0.65;
+    try {
+      const contentType = file.type || 'image/png';
+      const logoFileName = `logo-${file.name}`;
+      const publicUrl = await uploadBlobViaSignedUrl({
+        folder: 'studio',
+        productSlug,
+        fileName: logoFileName,
+        blob: file,
+        contentType,
+      });
 
-        img.set({
-          left: canvasWidthPx / 2,
-          top: canvasHeightPx / 2,
-          originX: 'center',
-          originY: 'center',
-          scaleX: scale,
-          scaleY: scale,
-        });
+      const img = await FabricImage.fromURL(publicUrl, {
+        crossOrigin: 'anonymous',
+      });
+      const safeWidth = canvasWidthPx - bleedInset * 4;
+      const safeHeight = canvasHeightPx - bleedInset * 4;
+      const imgW = img.width || 200;
+      const imgH = img.height || 200;
+      const scale = Math.min(safeWidth / imgW, safeHeight / imgH, 1) * 0.65;
 
-        canvas.add(img);
-        canvas.setActiveObject(img);
-        keepBleedGuideOnTop(canvas);
-        canvas.requestRenderAll();
-        syncSelectionState(canvas);
-        setConfirmedUrl(null);
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Unable to load image onto canvas.'
-        );
-      }
-    };
-    reader.readAsDataURL(file);
+      img.set({
+        left: canvasWidthPx / 2,
+        top: canvasHeightPx / 2,
+        originX: 'center',
+        originY: 'center',
+        scaleX: scale,
+        scaleY: scale,
+      });
+      applyTouchControls(img);
+
+      canvas.add(img);
+      canvas.setActiveObject(img);
+      keepBleedGuideOnTop(canvas);
+      canvas.requestRenderAll();
+      syncSelectionState(canvas);
+      setConfirmedUrl(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to upload and place image onto canvas. Please retry.'
+      );
+    } finally {
+      setIsUploadingLogo(false);
+    }
   }
 
   function handleDeleteSelected() {
@@ -517,7 +665,7 @@ export default function CanvasEditor({
     if (activeObjects.length === 0) return;
 
     activeObjects.forEach((obj) => {
-      if (obj !== bleedGuideRef.current) {
+      if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
         canvas.remove(obj);
       }
     });
@@ -531,7 +679,12 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
-    if (!active || active === bleedGuideRef.current) return;
+    if (
+      !active ||
+      active === bleedGuideRef.current ||
+      active === shapeOverlayRef.current
+    )
+      return;
     canvas.bringObjectForward(active);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
@@ -541,7 +694,12 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
-    if (!active || active === bleedGuideRef.current) return;
+    if (
+      !active ||
+      active === bleedGuideRef.current ||
+      active === shapeOverlayRef.current
+    )
+      return;
     canvas.sendObjectBackwards(active);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
@@ -617,39 +775,14 @@ export default function CanvasEditor({
         throw new Error('Failed to generate 3x PNG export from canvas.');
       }
 
-      const supabase = createClient();
       const fileName = `${productSlug}-studio-${Date.now()}.png`;
-
-      const signedRes = await fetch('/api/storage/signed-upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          folder: 'studio',
-          productSlug,
-          fileName,
-          fileSize: blob.size,
-          contentType: 'image/png',
-        }),
+      const publicUrl = await uploadBlobViaSignedUrl({
+        folder: 'studio',
+        productSlug,
+        fileName,
+        blob,
+        contentType: 'image/png',
       });
-
-      const signedData = await signedRes.json();
-      if (!signedRes.ok || !signedData.path || !signedData.token) {
-        throw new Error(
-          signedData.error || 'Failed to obtain signed upload URL.'
-        );
-      }
-
-      const { error: uploadError } = await supabase.storage
-        .from('print-designs')
-        .uploadToSignedUrl(signedData.path, signedData.token, blob, {
-          contentType: 'image/png',
-        });
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      const publicUrl: string = signedData.publicUrl;
 
       const serialized = canvas.toDatalessObject(['excludeFromExport']) as {
         objects?: Array<{ excludeFromExport?: boolean }>;
@@ -683,7 +816,7 @@ export default function CanvasEditor({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Failed to export and upload design to Supabase Storage.'
+          : 'Failed to export and upload design. Please retry.'
       );
     } finally {
       if (guide) {
@@ -698,9 +831,9 @@ export default function CanvasEditor({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="w-full max-w-full space-y-4 overflow-x-hidden">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <div className="flex w-full max-w-full flex-wrap items-center gap-2 overflow-x-hidden rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:p-3">
         <button
           type="button"
           onClick={handleAddText}
@@ -712,33 +845,93 @@ export default function CanvasEditor({
 
         <button
           type="button"
+          disabled={isUploadingLogo}
           onClick={() => imageInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
         >
-          <ImagePlus className="h-3.5 w-3.5 text-blue-600" />
-          <span>Upload Logo</span>
+          {isUploadingLogo ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+              <span>Uploading Pic...</span>
+            </>
+          ) : (
+            <>
+              <ImagePlus className="h-3.5 w-3.5 text-blue-600" />
+              <span>Upload Logo / Pic</span>
+            </>
+          )}
         </button>
         <input
           ref={imageInputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+          accept="image/png,image/jpeg,image/webp"
           onChange={handleLogoUpload}
           className="hidden"
         />
 
-        <div className="h-6 w-px bg-slate-200" />
-
-        <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
+        {/* Quick-Tap Color Swatches + Native Picker */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
           <Palette className="h-3.5 w-3.5 text-slate-500" />
-          <span>Color</span>
+          {QUICK_COLOR_SWATCHES.map((swatch) => {
+            const isActiveSwatch =
+              fillColor.toUpperCase() === swatch.hex.toUpperCase();
+            return (
+              <button
+                key={swatch.hex}
+                type="button"
+                onClick={() => handleColorChange(swatch.hex)}
+                title={swatch.name}
+                aria-label={`Color ${swatch.name}`}
+                className={`h-5 w-5 rounded-full border transition ${
+                  isActiveSwatch
+                    ? 'scale-110 ring-2 ring-blue-600 ring-offset-1'
+                    : 'border-slate-300 hover:scale-105'
+                }`}
+                style={{ backgroundColor: swatch.hex }}
+              />
+            );
+          })}
           <input
             type="color"
             value={fillColor}
             onChange={(e) => handleColorChange(e.target.value)}
-            className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
-            aria-label="Object Color"
+            className="ml-0.5 h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
+            aria-label="Custom Object Color"
           />
-        </label>
+        </div>
+
+        {/* Font Size Control */}
+        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+          <span className="text-[11px] font-semibold text-slate-500">Size</span>
+          <button
+            type="button"
+            onClick={() => handleFontSizeChange(fontSize - 2)}
+            disabled={!selectedIsText}
+            className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            aria-label="Decrease font size"
+          >
+            <Minus className="h-3 w-3" />
+          </button>
+          <input
+            type="number"
+            min={10}
+            max={240}
+            value={fontSize}
+            disabled={!selectedIsText}
+            onChange={(e) => handleFontSizeChange(parseInt(e.target.value, 10))}
+            className="w-12 rounded border border-slate-200 px-1 py-0.5 text-center text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50 disabled:opacity-50"
+            aria-label="Toolbar Font Size"
+          />
+          <button
+            type="button"
+            onClick={() => handleFontSizeChange(fontSize + 2)}
+            disabled={!selectedIsText}
+            className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            aria-label="Increase font size"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+        </div>
 
         <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
           <span>Canvas BG</span>
@@ -750,8 +943,6 @@ export default function CanvasEditor({
             aria-label="Canvas Background Color"
           />
         </label>
-
-        <div className="h-6 w-px bg-slate-200" />
 
         <button
           type="button"
@@ -816,7 +1007,7 @@ export default function CanvasEditor({
 
       {/* Selected Text Inspector */}
       {selectedIsText && (
-        <div className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 sm:grid-cols-12">
+        <div className="grid w-full max-w-full gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 sm:grid-cols-12">
           <div className="sm:col-span-5">
             <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
               Edit Text
@@ -893,24 +1084,31 @@ export default function CanvasEditor({
       {/* Canvas Viewport */}
       <div
         ref={wrapperRef}
-        className="flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-4"
+        className="flex w-full max-w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
       >
-        <div className="overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md">
+        <div className="flex w-full max-w-full justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto">
           <canvas ref={canvasElRef} />
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-xs text-slate-600">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 px-2 text-center text-xs text-slate-600">
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-5 border-2 border-dashed border-red-500" />
+            <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-red-500" />
             Red dashed Safe-Zone / Bleed guide (excluded from final print PNG)
           </span>
           <span>
-            Export Resolution: <strong>{canvasWidthPx * 3} &times; {canvasHeightPx * 3} px</strong> (3x)
+            Export Resolution:{' '}
+            <strong>
+              {canvasWidthPx * 3} &times; {canvasHeightPx * 3} px
+            </strong>{' '}
+            (3x)
           </span>
         </div>
       </div>
 
       {errorMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+        >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -942,8 +1140,8 @@ export default function CanvasEditor({
         <button
           type="button"
           onClick={handleConfirmDesign}
-          disabled={isExporting}
-          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+          disabled={isExporting || isUploadingLogo}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 sm:w-auto"
         >
           {isExporting ? (
             <>

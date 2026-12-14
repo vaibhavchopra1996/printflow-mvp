@@ -142,6 +142,11 @@ export default function Navbar() {
   }
 
   const cartCount = hasHydrated ? items.length : 0;
+  const isAdmin = Boolean(
+    user &&
+      (user.role === 'admin' ||
+        user.email?.toLowerCase() === 'vkcvkc8@gmail.com')
+  );
 
   return (
     <>
@@ -197,17 +202,19 @@ export default function Navbar() {
               <span>Orders</span>
             </Link>
 
-            <Link
-              href="/admin"
-              className={`hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition sm:inline-flex ${
-                pathname.startsWith('/admin')
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <ShieldCheck className="h-4 w-4" />
-              <span>Admin</span>
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className={`hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition sm:inline-flex ${
+                  pathname.startsWith('/admin')
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>Admin</span>
+              </Link>
+            )}
 
             <Link
               href="/cart"
@@ -286,14 +293,16 @@ export default function Navbar() {
                 <PackageCheck className="h-4 w-4" />
                 <span>Orders</span>
               </Link>
-              <Link
-                href="/admin"
-                onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>Admin</span>
-              </Link>
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Admin</span>
+                </Link>
+              )}
               {user ? (
                 <button
                   type="button"
