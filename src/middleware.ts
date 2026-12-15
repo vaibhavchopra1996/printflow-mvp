@@ -12,6 +12,20 @@ function isProtectedPath(pathname: string): boolean {
   );
 }
 
+function sanitizeRedirectTarget(raw: string | null): string {
+  if (
+    !raw ||
+    !raw.startsWith('/') ||
+    raw.startsWith('//') ||
+    raw === '/login' ||
+    raw.startsWith('/login?') ||
+    raw.startsWith('/login/')
+  ) {
+    return '/orders';
+  }
+  return raw;
+}
+
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -70,6 +84,25 @@ export async function middleware(request: NextRequest) {
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
     });
+    redirectResponse.headers.set('Cache-Control', 'no-store');
+    return redirectResponse;
+  }
+
+  if (
+    user &&
+    request.nextUrl.pathname === '/login' &&
+    !request.nextUrl.searchParams.has('error')
+  ) {
+    const target = sanitizeRedirectTarget(
+      request.nextUrl.searchParams.get('redirect') ??
+        request.nextUrl.searchParams.get('next')
+    );
+    const targetUrl = new URL(target, request.url);
+    const redirectResponse = NextResponse.redirect(targetUrl);
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
+    });
+    redirectResponse.headers.set('Cache-Control', 'no-store');
     return redirectResponse;
   }
 

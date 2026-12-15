@@ -1,8 +1,8 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,7 +19,14 @@ import {
 import { createClient } from '@/lib/supabase/client';
 
 function sanitizeRedirectTarget(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
+  if (
+    !raw ||
+    !raw.startsWith('/') ||
+    raw.startsWith('//') ||
+    raw === '/login' ||
+    raw.startsWith('/login?') ||
+    raw.startsWith('/login/')
+  ) {
     return '/orders';
   }
   return raw;
@@ -36,8 +43,8 @@ function getRedirectStatusText(targetPath: string): string {
 }
 
 function LoginFormContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
+  const hasSubmittedRef = useRef(false);
 
   const redirectTo = useMemo(
     () =>
@@ -61,20 +68,23 @@ function LoginFormContent() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const supabase = createClient();
     supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user) {
-        router.replace(redirectTo);
+      if (active && user && !hasSubmittedRef.current) {
+        window.location.replace(redirectTo);
       }
     });
-  }, [redirectTo, router]);
+    return () => {
+      active = false;
+    };
+  }, [redirectTo]);
 
   useEffect(() => {
     if (!isRedirecting) return;
 
     const redirectTimer = setTimeout(() => {
-      router.refresh();
-      router.push(redirectTo);
+      window.location.assign(redirectTo);
     }, 450);
 
     const fallbackTimer = setTimeout(() => {
@@ -86,10 +96,11 @@ function LoginFormContent() {
       clearTimeout(redirectTimer);
       clearTimeout(fallbackTimer);
     };
-  }, [isRedirecting, redirectTo, router]);
+  }, [isRedirecting, redirectTo]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    hasSubmittedRef.current = true;
     setErrorMsg(null);
     setSuccessMsg(null);
     setLoading(true);
