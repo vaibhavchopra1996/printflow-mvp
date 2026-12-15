@@ -176,12 +176,16 @@ export default function CanvasEditor({
   const fabricRef = useRef<Canvas | null>(null);
   const bleedGuideRef = useRef<Rect | null>(null);
   const shapeOverlayRef = useRef<FabricImage | null>(null);
+  const shapeBaseScaleRef = useRef<number>(1);
   const showShapeGuideRef = useRef<boolean>(true);
+  const mockupScalePctRef = useRef<number>(100);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [hasSelection, setHasSelection] = useState(false);
   const [selectedIsText, setSelectedIsText] = useState(false);
   const [showShapeGuide, setShowShapeGuide] = useState(true);
+  const [shapeLoaded, setShapeLoaded] = useState(false);
+  const [mockupScalePct, setMockupScalePct] = useState(100);
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState('Inter');
   const [fontSize, setFontSize] = useState(42);
@@ -281,25 +285,33 @@ export default function CanvasEditor({
     canvas.add(bleedGuide);
 
     let isCancelled = false;
+    setShapeLoaded(false);
 
     const loadShapeOverlay = async () => {
       if (!templatePngUrl) return;
       try {
-        const shapeImg = await FabricImage.fromURL(templatePngUrl, {
-          crossOrigin: 'anonymous',
-        });
+        let shapeImg: FabricImage;
+        try {
+          shapeImg = await FabricImage.fromURL(templatePngUrl, {
+            crossOrigin: 'anonymous',
+          });
+        } catch {
+          shapeImg = await FabricImage.fromURL(templatePngUrl);
+        }
         if (isCancelled) return;
         const imgW = shapeImg.width || canvasWidthPx;
         const imgH = shapeImg.height || canvasHeightPx;
         const fitScale = Math.min(canvasWidthPx / imgW, canvasHeightPx / imgH);
+        shapeBaseScaleRef.current = fitScale;
+        const initialScale = fitScale * (mockupScalePctRef.current / 100);
 
         shapeImg.set({
           left: canvasWidthPx / 2,
           top: canvasHeightPx / 2,
           originX: 'center',
           originY: 'center',
-          scaleX: fitScale,
-          scaleY: fitScale,
+          scaleX: initialScale,
+          scaleY: initialScale,
           selectable: false,
           evented: false,
           hoverCursor: 'default',
@@ -308,9 +320,10 @@ export default function CanvasEditor({
         });
 
         shapeOverlayRef.current = shapeImg;
+        setShapeLoaded(true);
         canvas.add(shapeImg);
         keepBleedGuideOnTop(canvas);
-        canvas.requestRenderAll();
+        canvas.renderAll();
       } catch {
         // Ignore shape overlay load error so editor remains usable
       }
@@ -462,6 +475,7 @@ export default function CanvasEditor({
       fabricRef.current = null;
       bleedGuideRef.current = null;
       shapeOverlayRef.current = null;
+      setShapeLoaded(false);
     };
   }, [
     bleedInset,
@@ -749,6 +763,29 @@ export default function CanvasEditor({
     }
   }
 
+  function handleMockupScaleChange(nextPct: number) {
+    const clamped = Math.max(30, Math.min(150, nextPct));
+    setMockupScalePct(clamped);
+    mockupScalePctRef.current = clamped;
+
+    const canvas = fabricRef.current;
+    const shapeOverlay = shapeOverlayRef.current;
+    if (!canvas || !shapeOverlay) return;
+
+    const nextScale = shapeBaseScaleRef.current * (clamped / 100);
+    shapeOverlay.set({
+      left: canvasWidthPx / 2,
+      top: canvasHeightPx / 2,
+      originX: 'center',
+      originY: 'center',
+      scaleX: nextScale,
+      scaleY: nextScale,
+    });
+    shapeOverlay.setCoords();
+    keepBleedGuideOnTop(canvas);
+    canvas.requestRenderAll();
+  }
+
   async function handleConfirmDesign() {
     const canvas = fabricRef.current;
     const guide = bleedGuideRef.current;
@@ -1008,6 +1045,43 @@ export default function CanvasEditor({
             )}
             <span>{showShapeGuide ? 'Hide Shape Guide' : 'Show Shape Guide'}</span>
           </button>
+        )}
+
+        {templatePngUrl && shapeLoaded && showShapeGuide && (
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+            <span className="text-[11px] font-semibold text-slate-500">
+              Mockup Size
+            </span>
+            <button
+              type="button"
+              onClick={() => handleMockupScaleChange(mockupScalePct - 10)}
+              disabled={mockupScalePct <= 30}
+              className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              aria-label="Decrease mockup size"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <span className="min-w-[2.5rem] text-center text-xs font-bold tabular-nums text-slate-900">
+              {mockupScalePct}%
+            </span>
+            <button
+              type="button"
+              onClick={() => handleMockupScaleChange(mockupScalePct + 10)}
+              disabled={mockupScalePct >= 150}
+              className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              aria-label="Increase mockup size"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleMockupScaleChange(100)}
+              disabled={mockupScalePct === 100}
+              className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            >
+              Reset
+            </button>
+          </div>
         )}
 
         <button

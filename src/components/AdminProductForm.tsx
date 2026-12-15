@@ -106,6 +106,7 @@ export default function AdminProductForm({
   onCancelEdit,
 }: AdminProductFormProps) {
   const templateInputRef = useRef<HTMLInputElement | null>(null);
+  const previewInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -116,6 +117,7 @@ export default function AdminProductForm({
   const [canvasWidthPx, setCanvasWidthPx] = useState('1050');
   const [canvasHeightPx, setCanvasHeightPx] = useState('600');
   const [previewImageUrl, setPreviewImageUrl] = useState('');
+  const [uploadingPreview, setUploadingPreview] = useState(false);
   const [templatePngUrl, setTemplatePngUrl] = useState<string | null>(null);
   const [uploadingTemplate, setUploadingTemplate] = useState(false);
   const [isActive, setIsActive] = useState(true);
@@ -206,6 +208,100 @@ export default function AdminProductForm({
     }
   }
 
+  async function uploadAssetViaSignedUrl(params: {
+    folder: 'templates' | 'products';
+    file: File;
+    contentType: string;
+    fallbackSlug: string;
+  }): Promise<string> {
+    const targetSlug = slugify(slug || name || params.fallbackSlug) || params.fallbackSlug;
+    const signedRes = await fetch('/api/storage/signed-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: params.folder,
+        productSlug: targetSlug,
+        fileName: params.file.name,
+        fileSize: params.file.size,
+        contentType: params.contentType,
+      }),
+    });
+
+    const signedData = await signedRes.json();
+    if (!signedRes.ok || !signedData.path || !signedData.token) {
+      throw new Error(
+        signedData.error || 'Failed to obtain signed upload URL.'
+      );
+    }
+
+    const supabase = createClient();
+    const { error: uploadError } = await supabase.storage
+      .from('print-designs')
+      .uploadToSignedUrl(signedData.path, signedData.token, params.file, {
+        contentType: params.contentType,
+      });
+
+    if (uploadError) {
+      throw uploadError;
+    }
+
+    return signedData.publicUrl as string;
+  }
+
+  async function handlePreviewImageUpload(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const lowerName = file.name.toLowerCase();
+    const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+    const hasAllowedExt =
+      lowerName.endsWith('.png') ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.webp');
+
+    if (!allowedTypes.has(file.type) && !hasAllowedExt) {
+      setErrorMsg('Preview image must be a PNG, JPG, or WebP file.');
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMsg('Preview image exceeds 10MB limit.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setUploadingPreview(true);
+
+    try {
+      const contentType =
+        file.type ||
+        (lowerName.endsWith('.webp')
+          ? 'image/webp'
+          : lowerName.endsWith('.png')
+          ? 'image/png'
+          : 'image/jpeg');
+      const publicUrl = await uploadAssetViaSignedUrl({
+        folder: 'products',
+        file,
+        contentType,
+        fallbackSlug: 'product-preview',
+      });
+      setPreviewImageUrl(publicUrl);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Failed to upload preview image.'
+      );
+    } finally {
+      setUploadingPreview(false);
+    }
+  }
+
   async function handleTemplateUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -225,38 +321,13 @@ export default function AdminProductForm({
     setUploadingTemplate(true);
 
     try {
-      const targetSlug = slugify(slug || name || 'product-template');
-      const signedRes = await fetch('/api/storage/signed-upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          folder: 'templates',
-          productSlug: targetSlug,
-          fileName: file.name,
-          fileSize: file.size,
-          contentType: 'image/png',
-        }),
+      const publicUrl = await uploadAssetViaSignedUrl({
+        folder: 'templates',
+        file,
+        contentType: 'image/png',
+        fallbackSlug: 'product-template',
       });
-
-      const signedData = await signedRes.json();
-      if (!signedRes.ok || !signedData.path || !signedData.token) {
-        throw new Error(
-          signedData.error || 'Failed to obtain signed upload URL for template.'
-        );
-      }
-
-      const supabase = createClient();
-      const { error: uploadError } = await supabase.storage
-        .from('print-designs')
-        .uploadToSignedUrl(signedData.path, signedData.token, file, {
-          contentType: 'image/png',
-        });
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      setTemplatePngUrl(signedData.publicUrl as string);
+      setTemplatePngUrl(publicUrl);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -705,15 +776,66 @@ export default function AdminProductForm({
 
         <div className="sm:col-span-2">
           <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">
-            Preview Image URL
+            Preview Image URL or Upload
           </label>
-          <input
-            type="url"
-            value={previewImageUrl}
-            onChange={(e) => setPreviewImageUrl(e.target.value)}
-            placeholder="https://images.unsplash.com/..."
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-          />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              type="url"
+              value={previewImageUrl}
+              onChange={(e) => setPreviewImageUrl(e.target.value)}
+              placeholder="https://images.unsplash.com/..."
+              className="w-full flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={uploadingPreview}
+              onClick={() => previewInputRef.current?.click()}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
+            >
+              {uploadingPreview ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Uploading Preview...</span>
+                </>
+              ) : (
+                <>
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>Upload Preview Image</span>
+                </>
+              )}
+            </button>
+            <input
+              ref={previewInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handlePreviewImageUpload}
+              className="hidden"
+            />
+          </div>
+          {previewImageUrl.trim() && (
+            <div className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
+              <img
+                src={previewImageUrl.trim()}
+                alt="Product preview thumbnail"
+                className="h-14 w-20 rounded-lg border border-slate-200 bg-white object-contain p-0.5"
+              />
+              <div className="min-w-0 flex-1 text-xs">
+                <div className="font-semibold text-emerald-700">
+                  Preview Image Ready
+                </div>
+                <div className="truncate font-mono text-[11px] text-slate-500">
+                  {previewImageUrl.trim()}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewImageUrl('')}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex items-end pb-2">
@@ -1202,7 +1324,7 @@ export default function AdminProductForm({
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={submitting || uploadingTemplate}
+          disabled={submitting || uploadingTemplate || uploadingPreview}
           className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
         >
           {submitting ? (
