@@ -20,6 +20,7 @@ import {
   Italic,
   Loader2,
   Minus,
+  Move,
   Palette,
   Plus,
   RotateCcw,
@@ -179,6 +180,7 @@ export default function CanvasEditor({
   const shapeBaseScaleRef = useRef<number>(1);
   const showShapeGuideRef = useRef<boolean>(true);
   const mockupScalePctRef = useRef<number>(100);
+  const isEditingMockupRef = useRef<boolean>(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [hasSelection, setHasSelection] = useState(false);
@@ -186,6 +188,7 @@ export default function CanvasEditor({
   const [showShapeGuide, setShowShapeGuide] = useState(true);
   const [shapeLoaded, setShapeLoaded] = useState(false);
   const [mockupScalePct, setMockupScalePct] = useState(100);
+  const [isEditingMockup, setIsEditingMockup] = useState(false);
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState('Inter');
   const [fontSize, setFontSize] = useState(42);
@@ -233,6 +236,60 @@ export default function CanvasEditor({
       setSelectedIsText(false);
       setTextValue('');
     }
+  }
+
+  function syncMockupScaleFromOverlay(shapeOverlay: FabricImage) {
+    const baseScale = shapeBaseScaleRef.current || 1;
+    const avgScale =
+      ((shapeOverlay.scaleX ?? baseScale) + (shapeOverlay.scaleY ?? baseScale)) /
+      2;
+    const pct = Math.max(10, Math.round((avgScale / baseScale) * 100));
+    setMockupScalePct(pct);
+    mockupScalePctRef.current = pct;
+  }
+
+  function setMockupEditMode(enabled: boolean) {
+    isEditingMockupRef.current = enabled;
+    setIsEditingMockup(enabled);
+
+    const canvas = fabricRef.current;
+    const shapeOverlay = shapeOverlayRef.current;
+    if (!canvas || !shapeOverlay) return;
+
+    if (enabled) {
+      applyTouchControls(shapeOverlay);
+      shapeOverlay.set({
+        selectable: true,
+        evented: true,
+        hasControls: true,
+        hasBorders: true,
+        lockUniScaling: false,
+        hoverCursor: 'move',
+        excludeFromExport: true,
+      });
+      shapeOverlay.setCoords();
+      canvas.sendObjectToBack(shapeOverlay);
+      canvas.setActiveObject(shapeOverlay);
+      keepBleedGuideOnTop(canvas);
+      canvas.requestRenderAll();
+      return;
+    }
+
+    shapeOverlay.set({
+      selectable: false,
+      evented: false,
+      hasControls: false,
+      hasBorders: false,
+      hoverCursor: 'default',
+      excludeFromExport: true,
+    });
+    if (canvas.getActiveObject() === shapeOverlay) {
+      canvas.discardActiveObject();
+    }
+    shapeOverlay.setCoords();
+    keepBleedGuideOnTop(canvas);
+    syncMockupScaleFromOverlay(shapeOverlay);
+    canvas.requestRenderAll();
   }
 
   function keepBleedGuideOnTop(canvas: Canvas) {
@@ -285,6 +342,8 @@ export default function CanvasEditor({
     canvas.add(bleedGuide);
 
     let isCancelled = false;
+    isEditingMockupRef.current = false;
+    setIsEditingMockup(false);
     setShapeLoaded(false);
 
     const loadShapeOverlay = async () => {
@@ -427,6 +486,9 @@ export default function CanvasEditor({
     const handleModified = () => {
       syncSelectionState(canvas);
       keepBleedGuideOnTop(canvas);
+      if (isEditingMockupRef.current && shapeOverlayRef.current) {
+        syncMockupScaleFromOverlay(shapeOverlayRef.current);
+      }
     };
 
     canvas.on('selection:created', handleSelection);
@@ -475,6 +537,8 @@ export default function CanvasEditor({
       fabricRef.current = null;
       bleedGuideRef.current = null;
       shapeOverlayRef.current = null;
+      isEditingMockupRef.current = false;
+      setIsEditingMockup(false);
       setShapeLoaded(false);
     };
   }, [
@@ -489,6 +553,9 @@ export default function CanvasEditor({
   function handleAddText() {
     const canvas = fabricRef.current;
     if (!canvas) return;
+    if (isEditingMockupRef.current) {
+      setMockupEditMode(false);
+    }
 
     const text = new IText('New Print Text', {
       left: canvasWidthPx / 2,
@@ -624,6 +691,9 @@ export default function CanvasEditor({
 
     const canvas = fabricRef.current;
     if (!canvas) return;
+    if (isEditingMockupRef.current) {
+      setMockupEditMode(false);
+    }
 
     setErrorMsg(null);
     setIsUploadingLogo(true);
@@ -750,6 +820,9 @@ export default function CanvasEditor({
 
   function handleToggleShapeGuide() {
     const next = !showShapeGuide;
+    if (!next && isEditingMockupRef.current) {
+      setMockupEditMode(false);
+    }
     setShowShapeGuide(next);
     showShapeGuideRef.current = next;
     const canvas = fabricRef.current;
@@ -763,7 +836,7 @@ export default function CanvasEditor({
     }
   }
 
-  function handleMockupScaleChange(nextPct: number) {
+  function handleMockupScaleChange(nextPct: number, recenter = false) {
     const clamped = Math.max(30, Math.min(150, nextPct));
     setMockupScalePct(clamped);
     mockupScalePctRef.current = clamped;
@@ -774,8 +847,9 @@ export default function CanvasEditor({
 
     const nextScale = shapeBaseScaleRef.current * (clamped / 100);
     shapeOverlay.set({
-      left: canvasWidthPx / 2,
-      top: canvasHeightPx / 2,
+      ...(recenter
+        ? { left: canvasWidthPx / 2, top: canvasHeightPx / 2 }
+        : {}),
       originX: 'center',
       originY: 'center',
       scaleX: nextScale,
@@ -791,6 +865,9 @@ export default function CanvasEditor({
     const guide = bleedGuideRef.current;
     const shapeOverlay = shapeOverlayRef.current;
     if (!canvas) return;
+    if (isEditingMockupRef.current) {
+      setMockupEditMode(false);
+    }
 
     const userObjects = canvas
       .getObjects()
@@ -898,7 +975,12 @@ export default function CanvasEditor({
         <button
           type="button"
           disabled={isUploadingLogo}
-          onClick={() => imageInputRef.current?.click()}
+          onClick={() => {
+            if (isEditingMockupRef.current) {
+              setMockupEditMode(false);
+            }
+            imageInputRef.current?.click();
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
         >
           {isUploadingLogo ? (
@@ -1048,40 +1130,54 @@ export default function CanvasEditor({
         )}
 
         {templatePngUrl && shapeLoaded && showShapeGuide && (
-          <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
-            <span className="text-[11px] font-semibold text-slate-500">
-              Mockup Size
-            </span>
+          <>
+            <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+              <span className="text-[11px] font-semibold text-slate-500">
+                Mockup Size
+              </span>
+              <button
+                type="button"
+                onClick={() => handleMockupScaleChange(mockupScalePct - 10)}
+                disabled={mockupScalePct <= 30}
+                className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Decrease mockup size"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="min-w-[2.5rem] text-center text-xs font-bold tabular-nums text-slate-900">
+                {mockupScalePct}%
+              </span>
+              <button
+                type="button"
+                onClick={() => handleMockupScaleChange(mockupScalePct + 10)}
+                disabled={mockupScalePct >= 150}
+                className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Increase mockup size"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleMockupScaleChange(100, true)}
+                className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Reset
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => handleMockupScaleChange(mockupScalePct - 10)}
-              disabled={mockupScalePct <= 30}
-              className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-              aria-label="Decrease mockup size"
+              onClick={() => setMockupEditMode(!isEditingMockup)}
+              aria-pressed={isEditingMockup}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                isEditingMockup
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                  : 'border-blue-200 bg-white text-blue-700 hover:bg-blue-50'
+              }`}
             >
-              <Minus className="h-3 w-3" />
+              <Move className="h-3.5 w-3.5" />
+              <span>Adjust Mockup</span>
             </button>
-            <span className="min-w-[2.5rem] text-center text-xs font-bold tabular-nums text-slate-900">
-              {mockupScalePct}%
-            </span>
-            <button
-              type="button"
-              onClick={() => handleMockupScaleChange(mockupScalePct + 10)}
-              disabled={mockupScalePct >= 150}
-              className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-              aria-label="Increase mockup size"
-            >
-              <Plus className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleMockupScaleChange(100)}
-              disabled={mockupScalePct === 100}
-              className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-            >
-              Reset
-            </button>
-          </div>
+          </>
         )}
 
         <button
