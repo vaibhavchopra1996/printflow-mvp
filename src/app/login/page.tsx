@@ -25,6 +25,16 @@ function sanitizeRedirectTarget(raw: string | null): string {
   return raw;
 }
 
+function getRedirectStatusText(targetPath: string): string {
+  if (targetPath.startsWith('/admin')) {
+    return 'Redirecting to Admin...';
+  }
+  if (targetPath.startsWith('/orders')) {
+    return 'Redirecting to Dashboard...';
+  }
+  return 'Redirecting...';
+}
+
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -46,6 +56,7 @@ function LoginFormContent() {
   const [phone, setPhone] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -57,6 +68,25 @@ function LoginFormContent() {
       }
     });
   }, [redirectTo, router]);
+
+  useEffect(() => {
+    if (!isRedirecting) return;
+
+    const redirectTimer = setTimeout(() => {
+      router.refresh();
+      router.push(redirectTo);
+    }, 450);
+
+    const fallbackTimer = setTimeout(() => {
+      setIsRedirecting(false);
+      setLoading(false);
+    }, 4000);
+
+    return () => {
+      clearTimeout(redirectTimer);
+      clearTimeout(fallbackTimer);
+    };
+  }, [isRedirecting, redirectTo, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -77,8 +107,7 @@ function LoginFormContent() {
           throw error;
         }
 
-        router.push(redirectTo);
-        router.refresh();
+        setIsRedirecting(true);
       } else {
         const trimmedName = fullName.trim();
         const trimmedPhone = phone.trim();
@@ -108,8 +137,7 @@ function LoginFormContent() {
         }
 
         if (data.session) {
-          router.push(redirectTo);
-          router.refresh();
+          setIsRedirecting(true);
         } else {
           setSuccessMsg(
             'Account created! Check your inbox to confirm your email address before signing in.'
@@ -282,14 +310,21 @@ function LoginFormContent() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || isRedirecting}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
           >
-            {loading ? (
+            {isRedirecting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>{getRedirectStatusText(redirectTo)}</span>
+              </>
+            ) : loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>
-                  {mode === 'signin' ? 'Signing in...' : 'Creating account...'}
+                  {mode === 'signin'
+                    ? 'Signing you in...'
+                    : 'Creating account...'}
                 </span>
               </>
             ) : (

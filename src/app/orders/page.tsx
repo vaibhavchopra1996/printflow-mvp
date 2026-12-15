@@ -9,7 +9,6 @@ import {
   FileCode2,
   Loader2,
   Package,
-  Palette,
   Printer,
   RefreshCw,
   Truck,
@@ -17,7 +16,7 @@ import {
 import { formatINR } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/client';
 import { useCartStore } from '@/store/useCartStore';
-import type { Order, OrderItem, OrderStatus, ProductWithVariants } from '@/types/database';
+import type { Order, OrderStatus, ProductWithVariants } from '@/types/database';
 
 const ORDER_STEPS: {
   key: OrderStatus;
@@ -33,7 +32,6 @@ const ORDER_STEPS: {
 export default function OrdersPage() {
   const router = useRouter();
   const addItem = useCartStore((state) => state.addItem);
-  const setReEditDraft = useCartStore((state) => state.setReEditDraft);
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -154,22 +152,6 @@ export default function OrdersPage() {
       );
       setReorderingId(null);
     }
-  }
-
-  function handleReEditDesign(item: OrderItem) {
-    setReEditDraft({
-      product_slug: item.product_slug,
-      variant_id: item.variant_id,
-      quantity: item.quantity,
-      canvas_json: item.canvas_json ?? null,
-      cart_item_id: null,
-    });
-
-    router.push(
-      `/studio/${item.product_slug}?variantId=${encodeURIComponent(
-        item.variant_id
-      )}&qty=${item.quantity}&reEdit=1`
-    );
   }
 
   return (
@@ -353,18 +335,8 @@ export default function OrdersPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => handleReEditDesign(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-                          >
-                            <Palette className="h-3.5 w-3.5" />
-                            <span>Re-Edit Design</span>
-                          </button>
-                          <div className="text-right font-bold text-slate-900">
-                            {formatINR(Number(item.line_total))}
-                          </div>
+                        <div className="text-right font-bold text-slate-900">
+                          {formatINR(Number(item.line_total))}
                         </div>
                       </div>
                     );

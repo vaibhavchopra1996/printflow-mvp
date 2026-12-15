@@ -234,7 +234,7 @@ export default function CanvasEditor({
   function keepBleedGuideOnTop(canvas: Canvas) {
     const shapeOverlay = shapeOverlayRef.current;
     if (shapeOverlay) {
-      canvas.bringObjectToFront(shapeOverlay);
+      canvas.sendObjectToBack(shapeOverlay);
     }
     const guide = bleedGuideRef.current;
     if (guide) {
@@ -274,6 +274,7 @@ export default function CanvasEditor({
       strokeDashArray: [10, 6],
       selectable: false,
       evented: false,
+      hoverCursor: 'default',
       excludeFromExport: true,
     });
     bleedGuideRef.current = bleedGuide;
@@ -301,6 +302,7 @@ export default function CanvasEditor({
           scaleY: fitScale,
           selectable: false,
           evented: false,
+          hoverCursor: 'default',
           excludeFromExport: true,
           visible: showShapeGuideRef.current,
         });
@@ -488,6 +490,7 @@ export default function CanvasEditor({
     applyTouchControls(text);
 
     canvas.add(text);
+    canvas.bringObjectToFront(text);
     canvas.setActiveObject(text);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
@@ -642,6 +645,7 @@ export default function CanvasEditor({
       applyTouchControls(img);
 
       canvas.add(img);
+      canvas.bringObjectToFront(img);
       canvas.setActiveObject(img);
       keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
@@ -700,6 +704,14 @@ export default function CanvasEditor({
       active === shapeOverlayRef.current
     )
       return;
+    const objects = canvas.getObjects();
+    const activeIdx = objects.indexOf(active);
+    const shapeIdx = shapeOverlayRef.current
+      ? objects.indexOf(shapeOverlayRef.current)
+      : -1;
+    if (shapeIdx !== -1 && activeIdx <= shapeIdx + 1) {
+      return;
+    }
     canvas.sendObjectBackwards(active);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
@@ -730,6 +742,9 @@ export default function CanvasEditor({
     const shapeOverlay = shapeOverlayRef.current;
     if (canvas && shapeOverlay) {
       shapeOverlay.set('visible', next);
+      if (next) {
+        keepBleedGuideOnTop(canvas);
+      }
       canvas.requestRenderAll();
     }
   }
