@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   Check,
   Layers,
   Loader2,
@@ -19,11 +20,19 @@ import {
   sortQuantitySlabs,
 } from '@/lib/pricing';
 import {
+  checkCatalogueBindingRule,
+  checkStickerShapeMaterialCompatibility,
+  checkVariantCompatibility,
+} from '@/config/compatibilityMatrix';
+import {
+  DIE_CUT_SHAPES,
   inferBrochureFoldFromText,
   inferBrochureSizeFromText,
+  inferInitialDieCutShape,
   isBrochureSizeCompatible,
   type BrochureFoldType,
   type BrochureSizeOption,
+  type DieCutShapeType,
 } from '@/config/studioPresets';
 import type { ProductVariant, ProductWithVariants } from '@/types/database';
 
@@ -39,11 +48,27 @@ const BROCHURE_SIZES: { value: BrochureSizeOption; label: string; dims: string }
   { value: 'A5', label: 'A5', dims: '210 × 148 mm trim' },
 ];
 
-interface ProductConfiguratorProps {
-  product: ProductWithVariants;
+export interface ActivePdpSpecs {
+  variantId: string;
+  quantity: number;
+  sizeTag: string | null;
+  foldTag: string | null;
+  shapeTag: string | null;
+  materialTag: string | null;
+  brochureFold: BrochureFoldType;
+  brochureSize: BrochureSizeOption;
+  dieCutShape: DieCutShapeType;
 }
 
-export default function ProductConfigurator({ product }: ProductConfiguratorProps) {
+interface ProductConfiguratorProps {
+  product: ProductWithVariants;
+  onActiveSpecsChange?: (specs: ActivePdpSpecs) => void;
+}
+
+export default function ProductConfigurator({
+  product,
+  onActiveSpecsChange,
+}: ProductConfiguratorProps) {
   const router = useRouter();
   const [navigatingMode, setNavigatingMode] = useState<'studio' | 'upload' | null>(null);
 
@@ -72,6 +97,9 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
   const [qtyInput, setQtyInput] = useState<string>(String(minSlabQty));
 
   const isBrochure = product.category === 'Brochure';
+  const isStickers = product.category === 'Stickers and Labels';
+  const isCatalogue = product.category === 'Catalogue';
+
   const [brochureFold, setBrochureFold] = useState<BrochureFoldType>(() => {
     const first = availableVariants[0];
     if (!first) return 'bi-fold';
@@ -86,6 +114,15 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
       : 'bi-fold';
     return isBrochureSizeCompatible(fold, inferred) ? inferred : 'DL';
   });
+  const [dieCutShape, setDieCutShape] = useState<DieCutShapeType>(() =>
+    inferInitialDieCutShape({
+      category: product.category,
+      productSlug: product.slug,
+      productName: product.name,
+      variantDimensions: availableVariants[0]?.dimensions ?? null,
+    })
+  );
+  const [cataloguePageCount, setCataloguePageCount] = useState<number>(8);
 
   const selectedVariant: ProductVariant | null = useMemo(() => {
     return (
@@ -222,7 +259,34 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
 
   const brochureParams = isBrochure
     ? `&fold=${encodeURIComponent(brochureFold)}&brochureSize=${encodeURIComponent(brochureSize)}`
+    : isStickers && dieCutShape !== 'none'
+    ? `&shape=${encodeURIComponent(dieCutShape)}`
     : '';
+
+  useEffect(() => {
+    onActiveSpecsChange?.({
+      variantId: selectedVariant?.id ?? '',
+      quantity: pricing.quantity,
+      sizeTag: isBrochure ? brochureSize : selectedVariant?.dimensions ?? null,
+      foldTag: isBrochure ? brochureFold : null,
+      shapeTag: isStickers ? dieCutShape : null,
+      materialTag: selectedVariant?.paper_gsm ?? null,
+      brochureFold,
+      brochureSize,
+      dieCutShape,
+    });
+  }, [
+    brochureFold,
+    brochureSize,
+    dieCutShape,
+    isBrochure,
+    isStickers,
+    onActiveSpecsChange,
+    pricing.quantity,
+    selectedVariant?.dimensions,
+    selectedVariant?.id,
+    selectedVariant?.paper_gsm,
+  ]);
 
   return (
     <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -326,20 +390,25 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
               {availableVariants.map((variant) => {
                 const isSelected = selectedVariant?.id === variant.id;
                 const modifier = Number(variant.price_modifier ?? 0);
-                const variantText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
-                const isIncompatibleBrochureVariant =
-                  isBrochure && !isBrochureSizeCompatible(brochureFold, variantText);
+                const compatibility = checkVariantCompatibility({
+                  category: product.category,
+                  variant,
+                  brochureFold,
+                  dieCutShape,
+                });
+                const isIncompatibleVariant = !compatibility.compatible;
                 return (
                   <button
                     key={variant.id}
                     type="button"
-                    disabled={isIncompatibleBrochureVariant}
+                    disabled={isIncompatibleVariant}
+                    title={compatibility.reason}
                     onClick={() => {
-                      if (isIncompatibleBrochureVariant) return;
+                      if (isIncompatibleVariant) return;
                       setSelectedVariantId(variant.id);
                     }}
                     className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
-                      isIncompatibleBrochureVariant
+                      isIncompatibleVariant
                         ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-55'
                         : isSelected
                         ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
@@ -355,7 +424,7 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
                           {variant.finish}
                         </div>
                       </div>
-                      {isIncompatibleBrochureVariant ? (
+                      {isIncompatibleVariant ? (
                         <span className="rounded-md bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
                           Incompatible
                         </span>
@@ -494,6 +563,99 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Stickers Die-Cut Shape & Material Compatibility Guard */}
+      {isStickers && (
+        <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              Die-Cut Sticker Shape
+            </label>
+            <span className="text-[11px] font-medium text-slate-500">
+              Auto-filters templates &amp; validates material
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {DIE_CUT_SHAPES.filter((s) => s.id !== 'none').map((shapeOpt) => {
+              const varText = selectedVariant
+                ? `${selectedVariant.paper_gsm} ${selectedVariant.finish} ${selectedVariant.dimensions ?? ''}`
+                : '';
+              const compat = checkStickerShapeMaterialCompatibility(
+                shapeOpt.id,
+                varText
+              );
+              const active = dieCutShape === shapeOpt.id;
+              return (
+                <button
+                  key={shapeOpt.id}
+                  type="button"
+                  disabled={!compat.compatible}
+                  title={compat.reason}
+                  onClick={() => setDieCutShape(shapeOpt.id)}
+                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    !compat.compatible
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-65'
+                      : active
+                      ? 'border-blue-600 bg-white text-blue-700 ring-1 ring-blue-600'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-bold">{shapeOpt.label}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {shapeOpt.description}
+                    </div>
+                  </div>
+                  {!compat.compatible && (
+                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                      Incompatible
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Catalogue Binding Minimum Page Rule */}
+      {isCatalogue && (
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              Catalogue Page Count &amp; Binding Check
+            </label>
+            <select
+              value={cataloguePageCount}
+              onChange={(e) => setCataloguePageCount(parseInt(e.target.value, 10))}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+            >
+              {[8, 12, 16, 20, 24, 32].map((cnt) => (
+                <option key={cnt} value={cnt}>
+                  {cnt} Pages
+                </option>
+              ))}
+            </select>
+          </div>
+          {(() => {
+            const varText = selectedVariant
+              ? `${selectedVariant.paper_gsm} ${selectedVariant.finish} ${selectedVariant.dimensions ?? ''}`
+              : '';
+            const binding = checkCatalogueBindingRule({
+              category: product.category,
+              variantText: varText,
+              pageCount: cataloguePageCount,
+            });
+            if (binding.valid || !binding.warning) return null;
+            return (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <span>{binding.warning}</span>
+              </div>
+            );
+          })()}
         </div>
       )}
 

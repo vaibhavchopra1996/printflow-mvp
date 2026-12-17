@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { fetchTemplatesForCategory } from '@/config/designTemplates';
 import { createClient } from '@/lib/supabase/server';
 import StudioWorkspace from '@/components/StudioWorkspace';
 import type { ProductWithVariants } from '@/types/database';
@@ -17,6 +18,9 @@ export default async function StudioPage({
     reEdit?: string;
     fold?: string;
     brochureSize?: string;
+    templateSlug?: string;
+    colorway?: string;
+    shape?: string;
   };
 }) {
   const supabase = createClient();
@@ -41,6 +45,14 @@ export default async function StudioPage({
       ? searchParams.fold
       : undefined;
 
+  const categoryTemplates = await fetchTemplatesForCategory(
+    supabase,
+    product.category
+  );
+  const initialTemplate = searchParams?.templateSlug
+    ? categoryTemplates.find((t) => t.slug === searchParams.templateSlug) ?? null
+    : null;
+
   return (
     <StudioWorkspace
       product={product}
@@ -48,6 +60,9 @@ export default async function StudioPage({
       initialQty={parsedQty && Number.isFinite(parsedQty) ? parsedQty : undefined}
       initialTab={initialTab}
       initialFold={initialFold}
+      initialTemplate={initialTemplate}
+      initialColorwayId={searchParams?.colorway}
+      initialShape={searchParams?.shape}
       reEditMode={searchParams?.reEdit === '1'}
     />
   );

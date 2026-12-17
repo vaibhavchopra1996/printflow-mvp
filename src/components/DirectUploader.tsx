@@ -10,6 +10,10 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+import {
+  checkCatalogueBindingRule,
+  detectPdfPageCount,
+} from '@/config/compatibilityMatrix';
 import { createClient } from '@/lib/supabase/client';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
@@ -20,10 +24,13 @@ export interface DirectUploadResult {
   designFileUrl: string;
   designFileName: string;
   previewThumbnailUrl: string | null;
+  detectedPdfPages?: number | null;
 }
 
 interface DirectUploaderProps {
   productSlug: string;
+  productCategory?: string | null;
+  variantLabel?: string | null;
   onUploadConfirmed: (result: DirectUploadResult) => void;
 }
 
@@ -40,11 +47,14 @@ function formatFileSize(bytes: number): string {
 
 export default function DirectUploader({
   productSlug,
+  productCategory = null,
+  variantLabel = null,
   onUploadConfirmed,
 }: DirectUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [detectedPdfPages, setDetectedPdfPages] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -79,6 +89,7 @@ export default function DirectUploader({
   function validateAndSetFile(file: File) {
     setErrorMsg(null);
     setUploadedUrl(null);
+    setDetectedPdfPages(null);
 
     const ext = getFileExtension(file.name);
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -96,6 +107,11 @@ export default function DirectUploader({
     }
 
     setSelectedFile(file);
+    if (ext === '.pdf') {
+      void detectPdfPageCount(file).then((count) => {
+        setDetectedPdfPages(count);
+      });
+    }
   }
 
   function handleDrop(e: React.DragEvent<HTMLDivElement>) {
@@ -174,6 +190,7 @@ export default function DirectUploader({
         designFileUrl: publicUrl,
         designFileName: selectedFile.name,
         previewThumbnailUrl: isImageFile ? publicUrl : null,
+        detectedPdfPages,
       });
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -276,6 +293,12 @@ export default function DirectUploader({
                 <div className="text-xs text-slate-500">
                   {formatFileSize(selectedFile.size)} &middot;{' '}
                   {fileExtension.toUpperCase()}
+                  {detectedPdfPages !== null && (
+                    <span className="ml-1.5 font-semibold text-blue-700">
+                      &middot; {detectedPdfPages}{' '}
+                      {detectedPdfPages === 1 ? 'page' : 'pages'} detected
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -314,6 +337,23 @@ export default function DirectUploader({
               />
             </div>
           )}
+
+          {isPdfFile &&
+            detectedPdfPages !== null &&
+            (() => {
+              const bindingCheck = checkCatalogueBindingRule({
+                category: productCategory,
+                variantText: variantLabel,
+                pageCount: detectedPdfPages,
+              });
+              if (bindingCheck.valid || !bindingCheck.warning) return null;
+              return (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{bindingCheck.warning}</span>
+                </div>
+              );
+            })()}
 
           {isCdrFile && (
             <div className="flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 p-4">

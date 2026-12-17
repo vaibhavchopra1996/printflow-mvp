@@ -15,8 +15,8 @@ import {
   Trash2,
   Truck,
 } from 'lucide-react';
+import ProductMockupFrame from '@/components/ProductMockupFrame';
 import { formatINR, roundCurrency } from '@/lib/pricing';
-import { getShapePreviewStyle } from '@/config/studioPresets';
 import { useCartStore } from '@/store/useCartStore';
 
 export default function CartPage() {
@@ -117,14 +117,16 @@ export default function CartPage() {
                   key={item.id}
                   className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row"
                 >
-                  {/* Thumbnail or File Badge */}
-                  <div className="flex h-28 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-32">
+                  {/* Category-Specific Mockup Thumbnail or File Badge */}
+                  <div className="flex h-32 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
                     {item.preview_thumbnail_url ? (
-                      <img
-                        src={item.preview_thumbnail_url}
+                      <ProductMockupFrame
+                        category={item.product_category}
+                        imageUrl={item.preview_thumbnail_url}
                         alt={item.design_file_name}
-                        className="h-full w-full object-contain p-1.5"
-                        style={getShapePreviewStyle(shapeMask)}
+                        exportedPages={exportedPages}
+                        shapeMask={shapeMask}
+                        size="sm"
                       />
                     ) : isCdr ? (
                       <div className="flex flex-col items-center gap-1 text-amber-700">

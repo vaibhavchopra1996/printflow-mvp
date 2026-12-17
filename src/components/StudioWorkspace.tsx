@@ -15,6 +15,10 @@ import {
 } from 'lucide-react';
 import CanvasEditor, { type ExportedPageEntry } from '@/components/CanvasEditor';
 import DirectUploader from '@/components/DirectUploader';
+import SmartPreviewModal, {
+  type PreflightReport,
+} from '@/components/SmartPreviewModal';
+import type { DesignTemplate } from '@/config/designTemplates';
 import {
   calculatePricing,
   formatINR,
@@ -38,6 +42,9 @@ interface StudioWorkspaceProps {
   initialQty?: number;
   initialTab?: 'studio' | 'upload';
   initialFold?: BrochureFoldType;
+  initialTemplate?: DesignTemplate | null;
+  initialColorwayId?: string | null;
+  initialShape?: string | null;
   reEditMode?: boolean;
 }
 
@@ -49,6 +56,7 @@ interface ConfirmedDesignState {
   canvasJson: Record<string, unknown> | null;
   exportedPages?: ExportedPageEntry[];
   shapeMask?: DieCutShapeType | null;
+  preflight?: PreflightReport;
 }
 
 export default function StudioWorkspace({
@@ -57,6 +65,9 @@ export default function StudioWorkspace({
   initialQty,
   initialTab = 'studio',
   initialFold,
+  initialTemplate = null,
+  initialColorwayId = null,
+  initialShape = null,
   reEditMode = false,
 }: StudioWorkspaceProps) {
   const router = useRouter();
@@ -123,6 +134,8 @@ export default function StudioWorkspace({
 
   const [confirmedDesign, setConfirmedDesign] =
     useState<ConfirmedDesignState | null>(null);
+  const [smartPreviewOpen, setSmartPreviewOpen] = useState(false);
+  const [preflightApproved, setPreflightApproved] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
 
   const selectedVariant: ProductVariant | null = useMemo(() => {
@@ -199,6 +212,7 @@ export default function StudioWorkspace({
       product_id: product.id,
       product_slug: product.slug,
       product_name: product.name,
+      product_category: product.category,
       variant_id: selectedVariant?.id ?? 'default',
       variant_label: variantLabel,
       paper_gsm: selectedVariant?.paper_gsm ?? 'Standard',
@@ -296,9 +310,17 @@ export default function StudioWorkspace({
                 productName={product.name}
                 productCategory={product.category}
                 variantDimensions={selectedVariant?.dimensions ?? null}
+                variantLabel={
+                  selectedVariant
+                    ? `${selectedVariant.paper_gsm} · ${selectedVariant.finish}`
+                    : null
+                }
                 brochureFold={brochureFold}
                 brochureSide={brochureSide}
                 envelopeSide={envelopeSide}
+                initialTemplate={initialTemplate}
+                initialColorwayId={initialColorwayId}
+                initialShape={initialShape}
                 onBrochureFoldChange={(nextFold) => {
                   setBrochureFold(nextFold);
                   if (
@@ -337,6 +359,7 @@ export default function StudioWorkspace({
                 initialCanvasJson={activeReEditCanvasJson}
                 onDesignConfirmed={(result) => {
                   setAddedFeedback(false);
+                  setPreflightApproved(false);
                   setConfirmedDesign({
                     designFileUrl: result.print_file_url,
                     designFileName: result.designFileName,
@@ -345,14 +368,23 @@ export default function StudioWorkspace({
                     canvasJson: result.canvas_json,
                     exportedPages: result.exportedPages,
                     shapeMask: result.shapeMask ?? null,
+                    preflight: result.preflight,
                   });
+                  setSmartPreviewOpen(true);
                 }}
               />
             ) : (
               <DirectUploader
                 productSlug={product.slug}
+                productCategory={product.category}
+                variantLabel={
+                  selectedVariant
+                    ? `${selectedVariant.paper_gsm} · ${selectedVariant.finish}`
+                    : null
+                }
                 onUploadConfirmed={(result) => {
                   setAddedFeedback(false);
+                  setPreflightApproved(true);
                   setConfirmedDesign({
                     designFileUrl: result.designFileUrl,
                     designFileName: result.designFileName,
@@ -528,11 +560,29 @@ export default function StudioWorkspace({
               )}
             </div>
 
+            {confirmedDesign && confirmedDesign.designSource === 'studio' && (
+              <button
+                type="button"
+                onClick={() => setSmartPreviewOpen(true)}
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
+              >
+                <span>
+                  {preflightApproved
+                    ? 'Proof Approved (View Smart Preview)'
+                    : 'Review Smart Preview & Approve'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              disabled={!confirmedDesign || addedFeedback}
+              disabled={
+                !confirmedDesign ||
+                addedFeedback ||
+                (confirmedDesign.designSource === 'studio' && !preflightApproved)
+              }
               onClick={handleAddToCart}
-              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               {addedFeedback ? (
                 <>
@@ -542,13 +592,45 @@ export default function StudioWorkspace({
               ) : (
                 <>
                   <ShoppingCart className="h-4 w-4" />
-                  <span>Add to Cart &amp; Proceed</span>
+                  <span>
+                    {confirmedDesign?.designSource === 'studio' && !preflightApproved
+                      ? 'Approve Smart Preview to Add'
+                      : 'Add to Cart & Proceed'}
+                  </span>
                 </>
               )}
             </button>
           </div>
         </aside>
       </div>
+
+      {/* Module 11 & 12: Smart Preview & Preflight Approval Modal */}
+      {confirmedDesign && (
+        <SmartPreviewModal
+          open={smartPreviewOpen}
+          onClose={() => setSmartPreviewOpen(false)}
+          onApprove={() => {
+            setPreflightApproved(true);
+            setSmartPreviewOpen(false);
+            handleAddToCart();
+          }}
+          productName={product.name}
+          category={product.category}
+          previewUrl={confirmedDesign.previewThumbnailUrl}
+          exportedPages={confirmedDesign.exportedPages}
+          shapeMask={confirmedDesign.shapeMask}
+          initialApproved={preflightApproved}
+          preflight={
+            confirmedDesign.preflight ?? {
+              emptyRequiredFields: [],
+              outOfSafeZoneCount: 0,
+              lowDpiImages: [],
+              mediumDpiImages: [],
+              bindingWarning: null,
+            }
+          }
+        />
+      )}
     </div>
   );
 }

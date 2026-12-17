@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import type { MakeItYoursState } from '@/config/designTemplates';
 import { calculatePricing } from '@/lib/pricing';
 import type { QuantitySlab } from '@/types/database';
 
@@ -10,6 +11,7 @@ export interface CartItem {
   product_id: string;
   product_slug: string;
   product_name: string;
+  product_category?: string | null;
   variant_id: string;
   variant_label: string;
   paper_gsm: string;
@@ -59,10 +61,12 @@ interface CartState {
   hasHydrated: boolean;
   reEditDraft: ReEditDraft | null;
   latestStudioExport: StudioExportRecord | null;
+  makeItYoursDraft: MakeItYoursState | null;
   setHasHydrated: (hydrated: boolean) => void;
   setReEditDraft: (draft: ReEditDraft | null) => void;
   clearReEditDraft: () => void;
   setLatestStudioExport: (record: StudioExportRecord | null) => void;
+  setMakeItYoursDraft: (draft: MakeItYoursState | null) => void;
   addItem: (input: NewCartItemInput) => string;
   replaceItem: (id: string, input: NewCartItemInput) => void;
   removeItem: (id: string) => void;
@@ -99,10 +103,12 @@ export const useCartStore = create<CartState>()(
       hasHydrated: false,
       reEditDraft: null,
       latestStudioExport: null,
+      makeItYoursDraft: null,
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
       setReEditDraft: (draft) => set({ reEditDraft: draft }),
       clearReEditDraft: () => set({ reEditDraft: null }),
       setLatestStudioExport: (record) => set({ latestStudioExport: record }),
+      setMakeItYoursDraft: (draft) => set({ makeItYoursDraft: draft }),
       addItem: (input) => {
         const id =
           typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'

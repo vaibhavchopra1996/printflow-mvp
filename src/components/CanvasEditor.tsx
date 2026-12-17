@@ -40,6 +40,13 @@ import {
   Type,
   UploadCloud,
 } from 'lucide-react';
+import { checkCatalogueBindingRule } from '@/config/compatibilityMatrix';
+import {
+  getDefaultSchemaForCategory,
+  type DesignTemplate,
+  type TemplateTextField,
+} from '@/config/designTemplates';
+import type { PreflightReport } from '@/components/SmartPreviewModal';
 import {
   DIARY_MATERIAL_SWATCHES,
   DIE_CUT_SHAPES,
@@ -88,6 +95,7 @@ export interface CanvasConfirmResult {
   canvas_json: Record<string, unknown>;
   exportedPages?: ExportedPageEntry[];
   shapeMask?: DieCutShapeType;
+  preflight?: PreflightReport;
 }
 
 interface CanvasEditorProps {
@@ -97,6 +105,7 @@ interface CanvasEditorProps {
   productName: string;
   productCategory?: string | null;
   variantDimensions?: string | null;
+  variantLabel?: string | null;
   brochureFold?: BrochureFoldType;
   brochureSide?: BrochureSide;
   envelopeSide?: EnvelopeSide;
@@ -105,6 +114,9 @@ interface CanvasEditorProps {
   onEnvelopeSideChange?: (side: EnvelopeSide) => void;
   onCarryBagBackChange?: (enabled: boolean) => void;
   onSwitchToUploadTab?: () => void;
+  initialTemplate?: DesignTemplate | null;
+  initialColorwayId?: string | null;
+  initialShape?: string | null;
   include_template_in_export?: boolean;
   templatePngUrl?: string | null;
   initialCanvasJson?: Record<string, unknown> | null;
@@ -145,7 +157,20 @@ const SERIALIZE_EXTRA_PROPS = [
   'isButterPaperTileGroup',
   'isDieCutTrace',
   'isStarterSubtitle',
+  'schemaKey',
+  'isPlaceholder',
+  'isEdited',
+  'naturalWidthPx',
+  'imageLabel',
 ];
+
+type SchemaBoundObject = TaggedFabricObject & {
+  schemaKey?: string;
+  isPlaceholder?: boolean;
+  isEdited?: boolean;
+  naturalWidthPx?: number;
+  imageLabel?: string;
+};
 
 interface PrintableBounds {
   left: number;
@@ -315,6 +340,7 @@ export default function CanvasEditor({
   productName,
   productCategory = null,
   variantDimensions = null,
+  variantLabel = null,
   brochureFold = 'bi-fold',
   brochureSide = 'outside',
   envelopeSide = 'front',
@@ -323,17 +349,23 @@ export default function CanvasEditor({
   onEnvelopeSideChange,
   onCarryBagBackChange,
   onSwitchToUploadTab,
+  initialTemplate = null,
+  initialColorwayId = null,
+  initialShape = null,
   include_template_in_export,
   templatePngUrl = null,
   initialCanvasJson = null,
   onDesignConfirmed,
 }: CanvasEditorProps) {
+  const makeItYoursDraft = useCartStore((s) => s.makeItYoursDraft);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
   const studioOverlaysRef = useRef<TaggedFabricObject[]>([]);
   const structuralBgRef = useRef<TaggedFabricObject[]>([]);
   const mockupBackdropRef = useRef<TaggedFabricObject | null>(null);
+  const hoverHighlightRef = useRef<TaggedFabricObject | null>(null);
+  const schemaObjectsMapRef = useRef<Record<string, IText>>({});
   const shapeOverlayRef = useRef<ShapeOverlayObject | null>(null);
   const butterSourceObjRef = useRef<FabricObject | null>(null);
   const uploadedPngForCutlineRef = useRef<FabricImage | null>(null);
@@ -409,6 +441,26 @@ export default function CanvasEditor({
 
   // Module 5: Die-Cut Shape & Cutline Tracer
   const [dieCutShape, setDieCutShape] = useState<DieCutShapeType>(() => {
+    if (
+      initialShape === 'rounded' ||
+      initialShape === 'square' ||
+      initialShape === 'oval' ||
+      initialShape === 'circle' ||
+      initialShape === 'leaf' ||
+      initialShape === 'custom'
+    ) {
+      return initialShape;
+    }
+    if (
+      initialTemplate?.shape_tag === 'rounded' ||
+      initialTemplate?.shape_tag === 'square' ||
+      initialTemplate?.shape_tag === 'oval' ||
+      initialTemplate?.shape_tag === 'circle' ||
+      initialTemplate?.shape_tag === 'leaf' ||
+      initialTemplate?.shape_tag === 'custom'
+    ) {
+      return initialTemplate.shape_tag;
+    }
     const saved = (initialCanvasJson as { shape_mask?: DieCutShapeType } | null)?.shape_mask;
     if (saved) return saved;
     return inferInitialDieCutShape({
@@ -418,6 +470,50 @@ export default function CanvasEditor({
       variantDimensions,
     });
   });
+
+  // Module 10: Schema-Hydrated Left Text Panel state
+  const schemaFields: TemplateTextField[] = useMemo(() => {
+    if (initialTemplate && Array.isArray(initialTemplate.text_schema) && initialTemplate.text_schema.length > 0) {
+      return initialTemplate.text_schema;
+    }
+    return getDefaultSchemaForCategory(productCategory ?? '', productName);
+  }, [initialTemplate, productCategory, productName]);
+
+  const activeColorway = useMemo(() => {
+    if (!initialTemplate || !Array.isArray(initialTemplate.colorways) || initialTemplate.colorways.length === 0) {
+      return null;
+    }
+    return (
+      initialTemplate.colorways.find((c) => c.id === initialColorwayId) ??
+      initialTemplate.colorways[0]
+    );
+  }, [initialTemplate, initialColorwayId]);
+
+  const [schemaValues, setSchemaValues] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    const fields =
+      initialTemplate?.text_schema && initialTemplate.text_schema.length > 0
+        ? initialTemplate.text_schema
+        : getDefaultSchemaForCategory(productCategory ?? '', productName);
+    fields.forEach((f) => {
+      const miyVal =
+        f.key === 'companyName'
+          ? makeItYoursDraft?.companyName
+          : f.key === 'tagline'
+          ? makeItYoursDraft?.tagline
+          : f.key === 'phone'
+          ? makeItYoursDraft?.phone
+          : '';
+      initial[f.key] = (miyVal && miyVal.trim()) || f.defaultValue;
+    });
+    return initial;
+  });
+
+  // Module 11: Low-DPI Resolution Guard state
+  const [dpiFindings, setDpiFindings] = useState<{
+    low: Array<{ label: string; dpi: number }>;
+    medium: Array<{ label: string; dpi: number }>;
+  }>({ low: [], medium: [] });
   const [cutlineTabOpen, setCutlineTabOpen] = useState(false);
   const [hasUploadedPngForCutline, setHasUploadedPngForCutline] = useState(false);
   const [cutlineThreshold, setCutlineThreshold] = useState(128);
@@ -934,6 +1030,137 @@ export default function CanvasEditor({
     ]
   );
 
+  function evaluateCanvasDpiAndPreflight(canvas: Canvas): PreflightReport {
+    const pxPerMm = Math.max(0.1, marginGeometryRef.current.pxPerMmX);
+    const safeBox = marginGeometryRef.current.safeBoxPx;
+    const lowDpiImages: Array<{ label: string; dpi: number }> = [];
+    const mediumDpiImages: Array<{ label: string; dpi: number }> = [];
+    let outOfSafeZoneCount = 0;
+
+    canvas.getObjects().forEach((obj) => {
+      if (isNonUserCanvasObject(obj)) return;
+      const tagged = obj as SchemaBoundObject;
+      if (tagged.isPlaceholder && !tagged.isEdited) return;
+
+      // Safe-zone check (skip full-sheet Butter Paper tile groups)
+      if (!tagged.isButterPaperTileGroup) {
+        const rect = obj.getBoundingRect();
+        if (
+          rect.left < safeBox.left - 2 ||
+          rect.top < safeBox.top - 2 ||
+          rect.left + rect.width > safeBox.left + safeBox.width + 2 ||
+          rect.top + rect.height > safeBox.top + safeBox.height + 2
+        ) {
+          outOfSafeZoneCount++;
+        }
+      }
+
+      if (obj.type === 'image') {
+        const imgObj = obj as FabricImage & SchemaBoundObject;
+        const natW = imgObj.naturalWidthPx || imgObj.width || 0;
+        const renderedW = imgObj.getScaledWidth();
+        const renderedInches = renderedW / pxPerMm / 25.4;
+        if (natW > 0 && renderedInches > 0) {
+          const dpi = Math.round(natW / renderedInches);
+          const label = imgObj.imageLabel || 'Uploaded Image';
+          if (dpi < 150) {
+            lowDpiImages.push({ label, dpi });
+          } else if (dpi <= 250) {
+            mediumDpiImages.push({ label, dpi });
+          }
+        }
+      }
+    });
+
+    setDpiFindings({ low: lowDpiImages, medium: mediumDpiImages });
+
+    const emptyRequiredFields = schemaFields
+      .filter((f) => f.required && !(schemaValues[f.key] ?? '').trim())
+      .map((f) => f.label);
+
+    const bindingCheck = checkCatalogueBindingRule({
+      category: productCategory,
+      variantText: variantLabel,
+      pageCount: cataloguePageCount,
+    });
+
+    return {
+      emptyRequiredFields,
+      outOfSafeZoneCount,
+      lowDpiImages,
+      mediumDpiImages,
+      bindingWarning: bindingCheck.valid ? null : bindingCheck.warning ?? null,
+    };
+  }
+
+  function handleSchemaFieldHover(key: string | null) {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    if (hoverHighlightRef.current && canvas.contains(hoverHighlightRef.current)) {
+      canvas.remove(hoverHighlightRef.current);
+      hoverHighlightRef.current = null;
+    }
+    if (!key) {
+      canvas.requestRenderAll();
+      return;
+    }
+    const targetObj = schemaObjectsMapRef.current[key];
+    if (!targetObj || !canvas.contains(targetObj)) {
+      canvas.requestRenderAll();
+      return;
+    }
+    targetObj.setCoords();
+    const rect = targetObj.getBoundingRect();
+    const highlight = new Rect({
+      left: rect.left - 6,
+      top: rect.top - 4,
+      width: rect.width + 12,
+      height: rect.height + 8,
+      fill: 'rgba(6, 182, 212, 0.08)',
+      stroke: '#06B6D4',
+      strokeWidth: 2,
+      strokeDashArray: [6, 4],
+      rx: 4,
+      ry: 4,
+      selectable: false,
+      evented: false,
+      hoverCursor: 'default',
+      excludeFromExport: true,
+    }) as TaggedFabricObject;
+    highlight.isStudioOverlay = true;
+    hoverHighlightRef.current = highlight;
+    canvas.add(highlight);
+    canvas.bringObjectToFront(highlight);
+    canvas.requestRenderAll();
+  }
+
+  function handleSchemaFieldChange(key: string, nextVal: string) {
+    setSchemaValues((prev) => ({ ...prev, [key]: nextVal }));
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const obj = schemaObjectsMapRef.current[key] as (IText & SchemaBoundObject) | undefined;
+    if (obj && canvas.contains(obj)) {
+      hasUserEditedRef.current = true;
+      obj.isEdited = true;
+      obj.isPlaceholder = false;
+      obj.isStarterSubtitle = false;
+      obj.set('text', nextVal);
+      obj.setCoords();
+      clampObjectToBounds(obj, getInteractiveClampBounds(canvas));
+      if (hoverHighlightRef.current && canvas.contains(hoverHighlightRef.current)) {
+        const rect = obj.getBoundingRect();
+        hoverHighlightRef.current.set({
+          left: rect.left - 6,
+          top: rect.top - 4,
+          width: rect.width + 12,
+          height: rect.height + 8,
+        });
+      }
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    }
+  }
+
   function addStarterObjectsForPage(
     canvas: Canvas,
     pageSlot: StudioPageSlot | undefined
@@ -943,7 +1170,14 @@ export default function CanvasEditor({
       const geom = marginGeometryRef.current;
       if (productCategory === 'Notepad') {
         const texts = createBillBookStarterTexts(geom.safeBoxPx);
-        texts.forEach((t) => applyTouchControls(t));
+        texts.forEach((t, idx) => {
+          applyTouchControls(t);
+          const field = schemaFields[idx];
+          if (field) {
+            (t as IText & SchemaBoundObject).schemaKey = field.key;
+            schemaObjectsMapRef.current[field.key] = t;
+          }
+        });
         starterObjectsRef.current = texts;
         canvas.add(...texts);
         return;
@@ -961,7 +1195,14 @@ export default function CanvasEditor({
           calendarLeaf: leaf,
           productName,
         });
-        texts.forEach((t) => applyTouchControls(t));
+        texts.forEach((t, idx) => {
+          applyTouchControls(t);
+          const field = schemaFields[idx];
+          if (field) {
+            (t as IText & SchemaBoundObject).schemaKey = field.key;
+            schemaObjectsMapRef.current[field.key] = t;
+          }
+        });
         starterObjectsRef.current = texts;
         canvas.add(...texts);
         return;
@@ -969,10 +1210,70 @@ export default function CanvasEditor({
 
       const bounds = getPrintableBounds(canvas);
       const isMockup = isMockupStudioCategory(productCategory, monoCartonMode);
+      const isFrontOrMain =
+        !pageSlot ||
+        pageSlot.id === 'main' ||
+        pageSlot.id === 'front' ||
+        pageSlot.id === 'outside' ||
+        pageSlot.id === 'front-cover' ||
+        pageSlot.id === 'cover';
+
+      if (initialTemplate && isFrontOrMain) {
+        if (activeColorway && !isMockup) {
+          canvas.backgroundColor = activeColorway.bgHex;
+          setBgColor(activeColorway.bgHex);
+        }
+        const created: IText[] = [];
+        const yOffsets = [0.34, 0.52, 0.7];
+        schemaFields.forEach((field, idx) => {
+          const val = (schemaValues[field.key] ?? field.defaultValue).trim();
+          const hasCustomMiy = Boolean(
+            (field.key === 'companyName' && makeItYoursDraft?.companyName?.trim()) ||
+              (field.key === 'tagline' && makeItYoursDraft?.tagline?.trim()) ||
+              (field.key === 'phone' && makeItYoursDraft?.phone?.trim())
+          );
+          const textObj = new IText(val || field.defaultValue, {
+            left: bounds.left + bounds.width / 2,
+            top: bounds.top + bounds.height * (yOffsets[idx] ?? 0.5),
+            originX: 'center',
+            originY: 'center',
+            fontFamily: 'Inter',
+            fontSize:
+              idx === 0
+                ? Math.max(18, Math.round(bounds.height * (isMockup ? 0.11 : 0.085)))
+                : Math.max(12, Math.round(bounds.height * (isMockup ? 0.065 : 0.048))),
+            fontWeight: idx === 0 ? 'bold' : 'normal',
+            fill: isDiary
+              ? '#FFFFFF'
+              : activeColorway
+              ? idx === 0
+                ? activeColorway.primaryHex
+                : activeColorway.textHex
+              : '#0f172a',
+          }) as IText & SchemaBoundObject;
+          textObj.schemaKey = field.key;
+          textObj.isPlaceholder = !field.required && !hasCustomMiy;
+          textObj.isEdited = Boolean(field.required || hasCustomMiy);
+          applyTouchControls(textObj, isCarryBag);
+          fitObjectInsideBounds(
+            textObj,
+            bounds,
+            0.84,
+            idx === 0 ? 0.3 : 0.22,
+            yOffsets[idx] ?? 0.5
+          );
+          schemaObjectsMapRef.current[field.key] = textObj;
+          created.push(textObj);
+        });
+        starterObjectsRef.current = created;
+        canvas.add(...created);
+        return;
+      }
+
       const titleText =
-        pageSlot && pageSlot.id !== 'main' && pageSlot.id !== 'front' && pageSlot.id !== 'outside' && pageSlot.id !== 'front-cover' && pageSlot.id !== 'cover'
+        pageSlot && !isFrontOrMain
           ? `${productName} (${pageSlot.label})`
-          : productName;
+          : schemaValues.companyName || productName;
 
       const starterTitle = new IText(titleText, {
         left: bounds.left + bounds.width / 2,
@@ -983,9 +1284,15 @@ export default function CanvasEditor({
         fontSize: Math.max(16, Math.round(bounds.height * (isMockup ? 0.11 : 0.085))),
         fontWeight: 'bold',
         fill: isDiary ? '#FFFFFF' : '#0f172a',
-      });
+      }) as IText & SchemaBoundObject;
+      starterTitle.schemaKey = schemaFields[0]?.key ?? 'companyName';
+      starterTitle.isPlaceholder = false;
+      starterTitle.isEdited = true;
       applyTouchControls(starterTitle, isCarryBag);
       fitObjectInsideBounds(starterTitle, bounds, 0.85, 0.35, 0.42);
+      if (starterTitle.schemaKey) {
+        schemaObjectsMapRef.current[starterTitle.schemaKey] = starterTitle;
+      }
 
       const starterSubtitle = new IText(
         isMockup
@@ -1000,10 +1307,16 @@ export default function CanvasEditor({
           fontSize: Math.max(12, Math.round(bounds.height * (isMockup ? 0.065 : 0.048))),
           fill: isDiary ? '#E2E8F0' : '#475569',
         }
-      ) as IText & TaggedFabricObject;
+      ) as IText & SchemaBoundObject;
       starterSubtitle.isStarterSubtitle = true;
+      starterSubtitle.schemaKey = schemaFields[1]?.key ?? 'tagline';
+      starterSubtitle.isPlaceholder = true;
+      starterSubtitle.isEdited = false;
       applyTouchControls(starterSubtitle, isCarryBag);
       fitObjectInsideBounds(starterSubtitle, bounds, 0.85, 0.25, 0.58);
+      if (starterSubtitle.schemaKey) {
+        schemaObjectsMapRef.current[starterSubtitle.schemaKey] = starterSubtitle;
+      }
 
       starterObjectsRef.current = [starterTitle, starterSubtitle];
       canvas.add(starterTitle, starterSubtitle);
@@ -1304,6 +1617,22 @@ export default function CanvasEditor({
       initializeGuidesAndBackground();
       canvas.renderAll();
       loadShapeOverlay();
+      if (initialTemplate && makeItYoursDraft?.logoDataUrl) {
+        void FabricImage.fromURL(makeItYoursDraft.logoDataUrl).then((logoImg) => {
+          if (isCancelled) return;
+          const bounds = getPrintableBounds(canvas);
+          applyTouchControls(logoImg, isCarryBag);
+          fitObjectInsideBounds(logoImg, bounds, 0.35, 0.35, 0.16);
+          (logoImg as FabricImage & SchemaBoundObject).naturalWidthPx =
+            logoImg.width || 0;
+          (logoImg as FabricImage & SchemaBoundObject).imageLabel =
+            'Make It Yours Logo';
+          canvas.add(logoImg);
+          keepBleedGuideOnTop(canvas);
+          evaluateCanvasDpiAndPreflight(canvas);
+          canvas.renderAll();
+        });
+      }
     }
 
     const updateResponsiveScale = () => {
@@ -1378,13 +1707,21 @@ export default function CanvasEditor({
       hasUserEditedRef.current = true;
       clampObjectToBounds(target, getInteractiveClampBounds(canvas));
       syncSelectionState(canvas);
+      evaluateCanvasDpiAndPreflight(canvas);
     };
     const handleTextChanged = () => {
       hasUserEditedRef.current = true;
       const active = canvas.getActiveObject();
       if (active && !isNonUserCanvasObject(active)) {
-        if ((active as TaggedFabricObject).isStarterSubtitle) {
-          (active as TaggedFabricObject).isStarterSubtitle = false;
+        const tagged = active as SchemaBoundObject;
+        tagged.isStarterSubtitle = false;
+        tagged.isEdited = true;
+        tagged.isPlaceholder = false;
+        if (tagged.schemaKey && isTextObject(active)) {
+          setSchemaValues((prev) => ({
+            ...prev,
+            [tagged.schemaKey!]: active.text ?? '',
+          }));
         }
         clampObjectToBounds(active, getInteractiveClampBounds(canvas));
       }
@@ -1397,6 +1734,7 @@ export default function CanvasEditor({
         clampObjectToBounds(e.target, getInteractiveClampBounds(canvas));
       }
       syncSelectionState(canvas);
+      evaluateCanvasDpiAndPreflight(canvas);
       if (isEditingMockupRef.current && shapeOverlayRef.current) {
         syncMockupScaleFromOverlay(shapeOverlayRef.current);
         clampAllUserObjectsToBounds(canvas);
@@ -1859,6 +2197,10 @@ export default function CanvasEditor({
       applyTouchControls(img, isCarryBag);
       fitObjectInsideBounds(img, bounds, 0.8, 0.8, 0.5);
 
+      const taggedImg = img as FabricImage & SchemaBoundObject;
+      taggedImg.naturalWidthPx = img.width || 0;
+      taggedImg.imageLabel = file.name;
+
       canvas.add(img);
       canvas.bringObjectToFront(img);
       canvas.setActiveObject(img);
@@ -1885,6 +2227,7 @@ export default function CanvasEditor({
       keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
       syncSelectionState(canvas);
+      evaluateCanvasDpiAndPreflight(canvas);
       setConfirmedUrl(null);
     } catch (err) {
       setErrorMsg(
@@ -1914,6 +2257,7 @@ export default function CanvasEditor({
     });
     canvas.discardActiveObject();
     keepBleedGuideOnTop(canvas);
+    evaluateCanvasDpiAndPreflight(canvas);
     canvas.requestRenderAll();
     setConfirmedUrl(null);
   }
@@ -2196,11 +2540,14 @@ export default function CanvasEditor({
       include_template_in_export ?? showShapeGuideRef.current;
     const includeMockupInExport =
       include_template_in_export ?? includeMockupProofRef.current;
+    const preflightReport = evaluateCanvasDpiAndPreflight(canvas);
 
     const exportedPages: ExportedPageEntry[] = [];
+    const hiddenPlaceholders: Array<{ obj: FabricObject; prevVisible: boolean }> = [];
 
     try {
       canvas.discardActiveObject();
+      handleSchemaFieldHover(null);
 
       for (let i = 0; i < workingPages.length; i++) {
         const pageSlot = workingPages[i];
@@ -2214,9 +2561,16 @@ export default function CanvasEditor({
           await loadPageOntoCanvas(canvas, pageSlot);
         }
 
-        // Hide all non-printing studio overlays
+        // Hide all non-printing studio overlays & unedited placeholder objects (Module 11)
         studioOverlaysRef.current.forEach((overlay) => {
           overlay.set('visible', false);
+        });
+        canvas.getObjects().forEach((obj) => {
+          const tagged = obj as SchemaBoundObject;
+          if (tagged.isPlaceholder && !tagged.isEdited) {
+            hiddenPlaceholders.push({ obj, prevVisible: obj.visible !== false });
+            obj.set('visible', false);
+          }
         });
 
         // Respect include_template_in_export for both shapeOverlay & mockupBackdrop
@@ -2244,8 +2598,9 @@ export default function CanvasEditor({
           multiplier: 3,
           quality: 1,
           filter: (obj) => {
-            const tagged = obj as TaggedFabricObject;
+            const tagged = obj as SchemaBoundObject;
             if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+            if (tagged.isPlaceholder && !tagged.isEdited) return false;
             if (obj === shapeOverlay && !includeShapeInExport) return false;
             if (tagged.isMockupBackdrop && !includeMockupInExport) return false;
             return true;
@@ -2328,6 +2683,7 @@ export default function CanvasEditor({
         canvas_json: cleanCanvasJson,
         exportedPages,
         shapeMask: dieCutShape,
+        preflight: preflightReport,
       });
     } catch (err) {
       setErrorMsg(
@@ -2336,6 +2692,9 @@ export default function CanvasEditor({
           : 'Failed to export and upload design. Please retry.'
       );
     } finally {
+      hiddenPlaceholders.forEach(({ obj, prevVisible }) => {
+        if (canvas.contains(obj)) obj.set('visible', prevVisible);
+      });
       if (workingPages.length > 1) {
         const restorePage =
           workingPages.find((p) => p.id === originalActiveId) ?? workingPages[0];
@@ -3235,8 +3594,81 @@ export default function CanvasEditor({
         </div>
       )}
 
-      {/* Canvas Viewport + Module 4 Right-Side Vertical Page/Side Switcher */}
+      {/* Module 11: Low-DPI Resolution Guard Banner */}
+      {(dpiFindings.low.length > 0 || dpiFindings.medium.length > 0) && (
+        <div className="space-y-1.5">
+          {dpiFindings.low.map((item, idx) => (
+            <div
+              key={`low-dpi-${idx}`}
+              className="flex items-center gap-2 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-800"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+              <span>
+                Low Resolution ({item.dpi} DPI — Blurry Print Risk):{' '}
+                {item.label}. Scale smaller or upload a higher-DPI image.
+              </span>
+            </div>
+          ))}
+          {dpiFindings.medium.map((item, idx) => (
+            <div
+              key={`med-dpi-${idx}`}
+              className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Medium Quality ({item.dpi} DPI): {item.label}. 250+ DPI
+                recommended for crisp output.
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Module 10 Left Schema Panel + Canvas Viewport + Module 4 Right Page Switcher */}
       <div className="flex flex-col gap-3 md:flex-row md:items-stretch">
+        {/* Module 10: Schema-Hydrated Left Text Panel */}
+        {schemaFields.length > 0 && (
+          <aside
+            aria-label="Template Text Fields"
+            className="flex w-full shrink-0 flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:w-52"
+          >
+            <div className="border-b border-slate-100 pb-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                Design Text Fields
+              </div>
+              <div className="text-[10px] text-slate-400">
+                Hover to highlight on canvas
+              </div>
+            </div>
+            {schemaFields.map((field) => (
+              <label
+                key={field.key}
+                onMouseEnter={() => handleSchemaFieldHover(field.key)}
+                onMouseLeave={() => handleSchemaFieldHover(null)}
+                className="block space-y-1 text-xs"
+              >
+                <span className="flex items-center justify-between font-semibold text-slate-700">
+                  <span>{field.label}</span>
+                  {field.required && (
+                    <span className="text-[10px] font-bold text-red-500">*</span>
+                  )}
+                </span>
+                <input
+                  type="text"
+                  value={schemaValues[field.key] ?? ''}
+                  onFocus={() => handleSchemaFieldHover(field.key)}
+                  onBlur={() => handleSchemaFieldHover(null)}
+                  onChange={(e) =>
+                    handleSchemaFieldChange(field.key, e.target.value)
+                  }
+                  placeholder={field.defaultValue}
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 focus:border-cyan-500 focus:bg-white focus:outline-none"
+                />
+              </label>
+            ))}
+          </aside>
+        )}
+
         <div
           ref={wrapperRef}
           className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"

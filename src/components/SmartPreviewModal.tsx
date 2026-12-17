@@ -1,0 +1,242 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import ProductMockupFrame, {
+  type MockupPageSlide,
+} from '@/components/ProductMockupFrame';
+
+export interface PreflightReport {
+  emptyRequiredFields: string[];
+  outOfSafeZoneCount: number;
+  lowDpiImages: Array<{ label: string; dpi: number }>;
+  mediumDpiImages: Array<{ label: string; dpi: number }>;
+  bindingWarning?: string | null;
+}
+
+interface SmartPreviewModalProps {
+  open: boolean;
+  onClose: () => void;
+  onApprove: () => void;
+  productName: string;
+  category: string;
+  previewUrl: string | null;
+  exportedPages?: MockupPageSlide[];
+  shapeMask?: string | null;
+  preflight: PreflightReport;
+  initialApproved?: boolean;
+}
+
+export default function SmartPreviewModal({
+  open,
+  onClose,
+  onApprove,
+  productName,
+  category,
+  previewUrl,
+  exportedPages = [],
+  shapeMask = null,
+  preflight,
+  initialApproved = false,
+}: SmartPreviewModalProps) {
+  const [checked, setChecked] = useState(initialApproved);
+  const [viewTab, setViewTab] = useState<'mockup' | 'flat'>('mockup');
+
+  if (!open) return null;
+
+  const hasBlockersOrWarnings =
+    preflight.emptyRequiredFields.length > 0 ||
+    preflight.outOfSafeZoneCount > 0 ||
+    preflight.lowDpiImages.length > 0 ||
+    preflight.mediumDpiImages.length > 0 ||
+    Boolean(preflight.bindingWarning);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
+              <Eye className="h-3.5 w-3.5" />
+              <span>Smart Preview &amp; Preflight Approval Gate</span>
+            </div>
+            <h2 className="mt-1.5 text-lg font-extrabold text-slate-900">
+              {productName} — Press Proof Review
+            </h2>
+            <p className="text-xs text-slate-500">
+              Unedited placeholder fields &amp; studio guide lines are automatically
+              hidden from this press proof.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close Smart Preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* View Switcher: Realistic Category Mockup vs Flat Proof */}
+        <div className="mt-4 flex items-center justify-between">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setViewTab('mockup')}
+              className={`rounded-md px-3 py-1 transition ${
+                viewTab === 'mockup'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500'
+              }`}
+            >
+              3D / Product Mockup
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('flat')}
+              className={`rounded-md px-3 py-1 transition ${
+                viewTab === 'flat'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500'
+              }`}
+            >
+              Flat Clean Proof
+            </button>
+          </div>
+          <span className="text-xs font-medium text-slate-500">{category}</span>
+        </div>
+
+        {/* Proof Preview Frame */}
+        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-3">
+          {viewTab === 'mockup' ? (
+            <ProductMockupFrame
+              category={category}
+              imageUrl={previewUrl}
+              alt={`${productName} Smart Proof`}
+              exportedPages={exportedPages}
+              shapeMask={shapeMask}
+              size="lg"
+            />
+          ) : (
+            <div className="flex min-h-[260px] items-center justify-center p-4">
+              {previewUrl && (
+                <img
+                  src={previewUrl}
+                  alt={`${productName} Flat Proof`}
+                  className="max-h-[340px] rounded border border-slate-200 bg-white object-contain shadow-sm"
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Preflight Diagnostic Checklist */}
+        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+            <ShieldCheck className="h-4 w-4 text-blue-600" />
+            <span>Automated Preflight Diagnostics</span>
+          </div>
+
+          {!hasBlockersOrWarnings ? (
+            <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>
+                All preflight checks passed! Required text, safety margins, and
+                image DPI look press-ready.
+              </span>
+            </div>
+          ) : (
+            <ul className="mt-2.5 space-y-2 text-xs">
+              {preflight.emptyRequiredFields.length > 0 && (
+                <li className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    Empty required fields:{' '}
+                    <strong>{preflight.emptyRequiredFields.join(', ')}</strong>
+                  </span>
+                </li>
+              )}
+              {preflight.outOfSafeZoneCount > 0 && (
+                <li className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    {preflight.outOfSafeZoneCount} element(s) extend outside the
+                    Green Dashed Safety Area (may get trimmed if text/logos sit near
+                    the cut line).
+                  </span>
+                </li>
+              )}
+              {preflight.lowDpiImages.map((img, i) => (
+                <li
+                  key={`low-${i}`}
+                  className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-semibold text-red-800"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>
+                    Low Resolution ({img.dpi} DPI — Blurry Print Risk):{' '}
+                    {img.label}. Upload a higher-resolution asset or scale down.
+                  </span>
+                </li>
+              ))}
+              {preflight.mediumDpiImages.map((img, i) => (
+                <li
+                  key={`med-${i}`}
+                  className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-900"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    Medium Quality ({img.dpi} DPI): {img.label} (250+ DPI
+                    recommended for sharp press results).
+                  </span>
+                </li>
+              ))}
+              {preflight.bindingWarning && (
+                <li className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{preflight.bindingWarning}</span>
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+
+        {/* Mandatory Approval Gate Checkbox */}
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs font-semibold text-slate-800">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => setChecked(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+          />
+          <span>I have reviewed spelling, layout &amp; artwork</span>
+        </label>
+
+        <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+          >
+            Back to Edit
+          </button>
+          <button
+            type="button"
+            disabled={!checked}
+            onClick={onApprove}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            <span>Approve Proof &amp; Add to Cart</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
