@@ -552,6 +552,7 @@ export default function CanvasEditor({
     productCategory === 'Stickers and Labels' ||
     productCategory === 'Sunboard 3mm and 5mm' ||
     dieCutShape === 'custom';
+  const hasAdminTemplatePng = Boolean(templatePngUrl && templatePngUrl.trim().length > 0);
 
   const activePage = useMemo(
     () => pages.find((p) => p.id === activePageId) ?? pages[0],
@@ -820,12 +821,44 @@ export default function CanvasEditor({
     clampObjectToBounds(obj, bounds);
   }
 
-  function syncMockupScaleFromOverlay(shapeOverlay: FabricImage) {
-    const baseScale = shapeBaseScaleRef.current || 1;
+  function getActiveMockupLayer(canvas?: Canvas | null): {
+    obj: FabricObject;
+    baseScale: number;
+    kind: 'admin' | 'fallback';
+  } | null {
+    if (
+      hasAdminTemplatePng &&
+      shapeOverlayRef.current &&
+      (!canvas || canvas.contains(shapeOverlayRef.current))
+    ) {
+      return {
+        obj: shapeOverlayRef.current,
+        baseScale: shapeBaseScaleRef.current || 1,
+        kind: 'admin',
+      };
+    }
+    if (
+      !hasAdminTemplatePng &&
+      mockupBackdropRef.current &&
+      (!canvas || canvas.contains(mockupBackdropRef.current))
+    ) {
+      return {
+        obj: mockupBackdropRef.current,
+        baseScale: 1,
+        kind: 'fallback',
+      };
+    }
+    return null;
+  }
+
+  function syncMockupScaleFromOverlay(
+    target: FabricObject,
+    baseScale = shapeBaseScaleRef.current || 1
+  ) {
+    const safeBase = baseScale || 1;
     const avgScale =
-      ((shapeOverlay.scaleX ?? baseScale) + (shapeOverlay.scaleY ?? baseScale)) /
-      2;
-    const pct = Math.max(30, Math.min(150, Math.round((avgScale / baseScale) * 100)));
+      ((target.scaleX ?? safeBase) + (target.scaleY ?? safeBase)) / 2;
+    const pct = Math.max(30, Math.min(150, Math.round((avgScale / safeBase) * 100)));
     setMockupScalePct(pct);
     mockupScalePctRef.current = pct;
   }
@@ -837,11 +870,11 @@ export default function CanvasEditor({
         canvas.sendObjectToBack(bgObj);
       }
     });
-    // 2. Mockup backdrop (Diary/Carry Bag/Mono Carton Mode A) sits behind structural & user objects
+    // 2. Fallback vector mockup backdrop sits at back only when no admin template_png_url exists
     if (mockupBackdropRef.current && canvas.contains(mockupBackdropRef.current)) {
       canvas.sendObjectToBack(mockupBackdropRef.current);
     }
-    // 3. G6-5 invariant: Shape overlay sits at very bottom behind all layers
+    // 3. G6-5 invariant: Admin shape/mockup PNG sits at very bottom behind all layers
     const shapeOverlay = shapeOverlayRef.current;
     if (shapeOverlay && canvas.contains(shapeOverlay)) {
       canvas.sendObjectToBack(shapeOverlay);
@@ -864,12 +897,13 @@ export default function CanvasEditor({
     setIsEditingMockup(enabled);
 
     const canvas = fabricRef.current;
-    const shapeOverlay = shapeOverlayRef.current;
-    if (!canvas || !shapeOverlay) return;
+    const activeMockup = getActiveMockupLayer(canvas);
+    if (!canvas || !activeMockup) return;
+    const targetObj = activeMockup.obj;
 
     if (enabled) {
-      applyTouchControls(shapeOverlay, true);
-      shapeOverlay.set({
+      applyTouchControls(targetObj, true);
+      targetObj.set({
         selectable: true,
         evented: true,
         hasControls: true,
@@ -877,17 +911,30 @@ export default function CanvasEditor({
         lockUniScaling: true,
         lockScalingFlip: true,
         hoverCursor: 'move',
-        excludeFromExport: !showShapeGuideRef.current,
+        ...(activeMockup.kind === 'admin'
+          ? {
+              excludeFromExport: !(
+                include_template_in_export ??
+                (isMockupMode
+                  ? includeMockupProofRef.current && showShapeGuideRef.current
+                  : showShapeGuideRef.current)
+              ),
+            }
+          : {
+              excludeFromExport: !(
+                include_template_in_export ?? includeMockupProofRef.current
+              ),
+            }),
       });
-      shapeOverlay.setCoords();
-      canvas.sendObjectToBack(shapeOverlay);
-      canvas.setActiveObject(shapeOverlay);
+      targetObj.setCoords();
+      canvas.sendObjectToBack(targetObj);
+      canvas.setActiveObject(targetObj);
       keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
       return;
     }
 
-    shapeOverlay.set({
+    targetObj.set({
       selectable: false,
       evented: false,
       hasControls: false,
@@ -895,15 +942,28 @@ export default function CanvasEditor({
       lockUniScaling: true,
       lockScalingFlip: true,
       hoverCursor: 'default',
-      excludeFromExport: !showShapeGuideRef.current,
+      ...(activeMockup.kind === 'admin'
+        ? {
+            excludeFromExport: !(
+              include_template_in_export ??
+              (isMockupMode
+                ? includeMockupProofRef.current && showShapeGuideRef.current
+                : showShapeGuideRef.current)
+            ),
+          }
+        : {
+            excludeFromExport: !(
+              include_template_in_export ?? includeMockupProofRef.current
+            ),
+          }),
     });
-    if (canvas.getActiveObject() === shapeOverlay) {
+    if (canvas.getActiveObject() === targetObj) {
       canvas.discardActiveObject();
     }
-    shapeOverlay.setCoords();
+    targetObj.setCoords();
     clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
-    syncMockupScaleFromOverlay(shapeOverlay);
+    syncMockupScaleFromOverlay(targetObj, activeMockup.baseScale);
     canvas.requestRenderAll();
   }
 
@@ -976,16 +1036,24 @@ export default function CanvasEditor({
         canvas.remove(mockupBackdropRef.current);
       }
 
-      const backdrop = buildMockupBackdropGroup({
-        canvasWidthPx,
-        canvasHeightPx,
-        category: productCategory,
-        diaryColor,
-        envelopeOrBagSide: envelopeSide,
-        monoCartonMode,
-        includeTemplateInExport: includeMockupProofRef.current,
-      });
+      const backdrop = hasAdminTemplatePng
+        ? null
+        : buildMockupBackdropGroup({
+            canvasWidthPx,
+            canvasHeightPx,
+            category: productCategory,
+            diaryColor,
+            envelopeOrBagSide: envelopeSide,
+            monoCartonMode,
+            includeTemplateInExport: includeMockupProofRef.current,
+            hasAdminTemplate: hasAdminTemplatePng,
+          });
       if (backdrop) {
+        const currentScale = mockupScalePctRef.current / 100;
+        if (currentScale !== 1) {
+          backdrop.set({ scaleX: currentScale, scaleY: currentScale });
+          backdrop.setCoords();
+        }
         canvas.add(backdrop);
         mockupBackdropRef.current = backdrop;
       } else {
@@ -1022,6 +1090,7 @@ export default function CanvasEditor({
       canvasWidthPx,
       diaryColor,
       envelopeSide,
+      hasAdminTemplatePng,
       keepBleedGuideOnTop,
       marginGeometry.safeBoxPx,
       marginGeometry.trimBoxPx,
@@ -1532,7 +1601,10 @@ export default function CanvasEditor({
           lockScalingFlip: true,
           hoverCursor: 'default',
           excludeFromExport: !(
-            include_template_in_export ?? showShapeGuideRef.current
+            include_template_in_export ??
+            (isMockupMode
+              ? includeMockupProofRef.current && showShapeGuideRef.current
+              : showShapeGuideRef.current)
           ),
           visible: showShapeGuideRef.current,
         });
@@ -1667,7 +1739,8 @@ export default function CanvasEditor({
     const handleObjectMoving = (e: { target?: FabricObject }) => {
       const target = e.target;
       if (!target) return;
-      if (target === shapeOverlayRef.current) {
+      const activeMockup = getActiveMockupLayer(canvas);
+      if (activeMockup && target === activeMockup.obj) {
         clampAllUserObjectsToBounds(canvas);
         keepBleedGuideOnTop(canvas);
         return;
@@ -1679,8 +1752,9 @@ export default function CanvasEditor({
     const handleObjectScaling = (e: { target?: FabricObject }) => {
       const target = e.target;
       if (!target) return;
-      if (target === shapeOverlayRef.current) {
-        const baseScale = shapeBaseScaleRef.current || 1;
+      const activeMockup = getActiveMockupLayer(canvas);
+      if (activeMockup && target === activeMockup.obj) {
+        const baseScale = activeMockup.baseScale;
         const avgScale =
           ((target.scaleX ?? baseScale) + (target.scaleY ?? baseScale)) / 2;
         const clampedScale = Math.max(
@@ -1736,8 +1810,9 @@ export default function CanvasEditor({
       }
       syncSelectionState(canvas);
       evaluateCanvasDpiAndPreflight(canvas);
-      if (isEditingMockupRef.current && shapeOverlayRef.current) {
-        syncMockupScaleFromOverlay(shapeOverlayRef.current);
+      const activeMockup = getActiveMockupLayer(canvas);
+      if (isEditingMockupRef.current && activeMockup) {
+        syncMockupScaleFromOverlay(activeMockup.obj, activeMockup.baseScale);
         clampAllUserObjectsToBounds(canvas);
       }
       keepBleedGuideOnTop(canvas);
@@ -1911,8 +1986,16 @@ export default function CanvasEditor({
         excludeFromExport: !next,
         visible: true,
       });
-      canvas.requestRenderAll();
     }
+    if (shapeOverlayRef.current && isMockupMode) {
+      shapeOverlayRef.current.set({
+        excludeFromExport: !(
+          include_template_in_export ?? (next && showShapeGuideRef.current)
+        ),
+        visible: showShapeGuideRef.current,
+      });
+    }
+    canvas.requestRenderAll();
   }
 
   function applyCutlinePreview(
@@ -2332,7 +2415,10 @@ export default function CanvasEditor({
     if (canvas && shapeOverlay) {
       shapeOverlay.set({
         visible: next,
-        excludeFromExport: !(include_template_in_export ?? next),
+        excludeFromExport: !(
+          include_template_in_export ??
+          (isMockupMode ? includeMockupProofRef.current && next : next)
+        ),
       });
       if (next) {
         clampAllUserObjectsToBounds(canvas);
@@ -2361,11 +2447,12 @@ export default function CanvasEditor({
     mockupScalePctRef.current = clamped;
 
     const canvas = fabricRef.current;
-    const shapeOverlay = shapeOverlayRef.current;
-    if (!canvas || !shapeOverlay) return;
+    const activeMockup = getActiveMockupLayer(canvas);
+    if (!canvas || !activeMockup) return;
 
-    const nextScale = shapeBaseScaleRef.current * (clamped / 100);
-    shapeOverlay.set({
+    const targetObj = activeMockup.obj;
+    const nextScale = activeMockup.baseScale * (clamped / 100);
+    targetObj.set({
       ...(recenter
         ? { left: canvasWidthPx / 2, top: canvasHeightPx / 2 }
         : {}),
@@ -2374,7 +2461,7 @@ export default function CanvasEditor({
       scaleX: nextScale,
       scaleY: nextScale,
     });
-    shapeOverlay.setCoords();
+    targetObj.setCoords();
     clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
@@ -2538,7 +2625,10 @@ export default function CanvasEditor({
     setPages(workingPages);
 
     const includeShapeInExport =
-      include_template_in_export ?? showShapeGuideRef.current;
+      include_template_in_export ??
+      (isMockupMode
+        ? includeMockupProofRef.current && showShapeGuideRef.current
+        : showShapeGuideRef.current);
     const includeMockupInExport =
       include_template_in_export ?? includeMockupProofRef.current;
     const preflightReport = evaluateCanvasDpiAndPreflight(canvas);
@@ -2713,7 +2803,10 @@ export default function CanvasEditor({
         shapeOverlay.set({
           visible: showShapeGuideRef.current,
           excludeFromExport: !(
-            include_template_in_export ?? showShapeGuideRef.current
+            include_template_in_export ??
+            (isMockupMode
+              ? includeMockupProofRef.current && showShapeGuideRef.current
+              : showShapeGuideRef.current)
           ),
         });
       }
@@ -2983,7 +3076,7 @@ export default function CanvasEditor({
           </button>
         )}
 
-        {templatePngUrl && (
+        {hasAdminTemplatePng && (
           <button
             type="button"
             onClick={handleToggleShapeGuide}
@@ -3002,7 +3095,8 @@ export default function CanvasEditor({
           </button>
         )}
 
-        {templatePngUrl && shapeLoaded && showShapeGuide && (
+        {((hasAdminTemplatePng && shapeLoaded && showShapeGuide) ||
+          (!hasAdminTemplatePng && isMockupMode)) && (
           <>
             <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
               <span className="text-[11px] font-semibold text-slate-500">

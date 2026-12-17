@@ -1435,6 +1435,7 @@ export function buildMockupBackdropGroup(params: {
   envelopeOrBagSide?: 'front' | 'back';
   monoCartonMode?: MonoCartonMode;
   includeTemplateInExport?: boolean;
+  hasAdminTemplate?: boolean;
 }): TaggedFabricObject | null {
   const {
     canvasWidthPx,
@@ -1444,7 +1445,13 @@ export function buildMockupBackdropGroup(params: {
     envelopeOrBagSide = 'front',
     monoCartonMode = 'mode-a',
     includeTemplateInExport = true,
+    hasAdminTemplate = false,
   } = params;
+
+  // Priority invariant: never render generated vector backdrop when admin uploaded template_png_url
+  if (hasAdminTemplate) {
+    return null;
+  }
 
   const objects: FabricObject[] = [];
 
@@ -1669,10 +1676,29 @@ export function buildMockupBackdropGroup(params: {
     evented: false,
     hasControls: false,
     hasBorders: false,
+    lockScalingFlip: true,
     hoverCursor: 'default',
     excludeFromExport: !includeTemplateInExport,
-    visible: includeTemplateInExport,
+    visible: true,
   }) as TaggedFabricObject;
+  group.setControlsVisibility({
+    mt: false,
+    mb: false,
+    ml: false,
+    mr: false,
+    mtr: false,
+    tl: true,
+    tr: true,
+    bl: true,
+    br: true,
+  });
+  group.set({
+    originX: 'center',
+    originY: 'center',
+    left: canvasWidthPx / 2,
+    top: canvasHeightPx / 2,
+  });
+  group.setCoords();
   group.isMockupBackdrop = true;
   return group;
 }
