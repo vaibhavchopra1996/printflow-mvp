@@ -298,9 +298,9 @@ export default function StudioWorkspace({
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
-        {/* Left: Active Workspace Tab */}
-        <div className="min-w-0 w-full max-w-full overflow-x-hidden lg:col-span-8">
+      <div className="space-y-6">
+        {/* Full-Width 2D Canvas Studio / Direct Upload Workspace */}
+        <section className="min-w-0 w-full max-w-full overflow-x-hidden">
           <div className="w-full max-w-full overflow-x-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
             {activeTab === 'studio' ? (
               <CanvasEditor
@@ -396,56 +396,126 @@ export default function StudioWorkspace({
               />
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Right: Print Job Configuration & Add to Cart */}
-        <aside className="min-w-0 w-full max-w-full space-y-5 lg:col-span-4">
-          <div className="mx-auto w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        {/* Bottom Horizontal Bar: Print Job Summary, Configuration & Add to Cart */}
+        <section
+          aria-label="Print Job Summary"
+          className="min-w-0 w-full max-w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-slate-900">
               Print Job Summary
             </h2>
+            <span className="text-xs font-medium text-slate-500">
+              {product.name}
+              {selectedVariant?.dimensions ? ` · ${selectedVariant.dimensions}` : ''}
+            </span>
+          </div>
 
-            {availableVariants.length > 0 && (
-              <div className="mt-4">
-                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Selected Variant
-                </label>
-                <select
-                  value={selectedVariant?.id ?? ''}
-                  onChange={(e) => setSelectedVariantId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
-                >
-                  {availableVariants.map((variant) => {
-                    const varText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
-                    const incompatibleBrochure =
-                      product.category === 'Brochure' &&
-                      !isBrochureSizeCompatible(brochureFold, varText);
-                    return (
-                      <option
-                        key={variant.id}
-                        value={variant.id}
-                        disabled={incompatibleBrochure}
-                      >
-                        {variant.paper_gsm} — {variant.finish} (
-                        {incompatibleBrochure
-                          ? 'Incompatible'
-                          : Number(variant.price_modifier) > 0
-                          ? `+${formatINR(Number(variant.price_modifier))}`
-                          : 'Base'}
-                        )
-                      </option>
-                    );
-                  })}
-                </select>
-                {selectedVariant?.dimensions && (
-                  <p className="mt-1 text-xs text-slate-500">
-                    Dimensions: {selectedVariant.dimensions}
-                  </p>
+          <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
+            {/* Column 1: Variant & Dimensions + Attached Print File */}
+            <div className="min-w-0 space-y-4">
+              {availableVariants.length > 0 && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Selected Variant
+                  </label>
+                  <select
+                    value={selectedVariant?.id ?? ''}
+                    onChange={(e) => setSelectedVariantId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                  >
+                    {availableVariants.map((variant) => {
+                      const varText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
+                      const incompatibleBrochure =
+                        product.category === 'Brochure' &&
+                        !isBrochureSizeCompatible(brochureFold, varText);
+                      return (
+                        <option
+                          key={variant.id}
+                          value={variant.id}
+                          disabled={incompatibleBrochure}
+                        >
+                          {variant.paper_gsm} — {variant.finish} (
+                          {incompatibleBrochure
+                            ? 'Incompatible'
+                            : Number(variant.price_modifier) > 0
+                            ? `+${formatINR(Number(variant.price_modifier))}`
+                            : 'Base'}
+                          )
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {selectedVariant?.dimensions && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      Dimensions: {selectedVariant.dimensions}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Attached Print File
+                </div>
+                {confirmedDesign ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                    <div className="flex items-start gap-3">
+                      {confirmedDesign.previewThumbnailUrl ? (
+                        <img
+                          src={confirmedDesign.previewThumbnailUrl}
+                          alt={confirmedDesign.designFileName}
+                          className="h-14 w-14 shrink-0 rounded-lg border border-emerald-200 bg-white object-contain"
+                          style={getShapePreviewStyle(confirmedDesign.shapeMask)}
+                        />
+                      ) : (
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700">
+                          {isConfirmedCdr ? (
+                            <FileCode2 className="h-7 w-7" />
+                          ) : (
+                            <FileText className="h-7 w-7 text-blue-600" />
+                          )}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span>
+                            {confirmedDesign.designSource === 'studio'
+                              ? '3x Studio PNG Ready'
+                              : isConfirmedCdr
+                              ? 'CorelDRAW (.CDR) Ready'
+                              : isConfirmedPdf
+                              ? 'Print PDF Ready'
+                              : 'Artwork Ready'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs font-medium text-slate-700">
+                          {confirmedDesign.designFileName}
+                        </p>
+                        {confirmedDesign.exportedPages &&
+                          confirmedDesign.exportedPages.length > 1 && (
+                            <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                              {confirmedDesign.exportedPages.length} sides/pages exported
+                            </p>
+                          )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5 text-xs text-slate-500">
+                    {activeTab === 'studio'
+                      ? 'Customize your design and click "Confirm Design (Export 3x PNG)" to attach artwork.'
+                      : 'Drop your .pdf, .png, .jpg, or .cdr file and click "Confirm & Upload Print File".'}
+                  </div>
                 )}
               </div>
-            )}
+            </div>
 
-            <div className="mt-4">
+            {/* Column 2: Quantity & Bulk Slabs */}
+            <div className="min-w-0">
               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
                 Quantity
               </label>
@@ -466,142 +536,92 @@ export default function StudioWorkspace({
                   </button>
                 ))}
               </div>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={qtyInput}
-                onChange={(e) => handleQtyInputChange(e.target.value)}
-                onBlur={handleQtyInputBlur}
-                className="mt-2.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
-              />
-            </div>
-
-            <div className="mt-5 space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
-              <div className="flex justify-between text-slate-600">
-                <span>Unit Rate</span>
-                <span className="font-semibold text-slate-900">
-                  {formatINR(pricing.unitRate)}
-                </span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Subtotal ({pricing.quantity} pcs)</span>
-                <span className="font-semibold text-slate-900">
-                  {formatINR(pricing.subtotal)}
-                </span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>GST (18%)</span>
-                <span className="font-semibold text-slate-900">
-                  {formatINR(pricing.gstAmount)}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
-                <span>Total</span>
-                <span>{formatINR(pricing.totalAmount)}</span>
+              <div className="mt-2.5">
+                <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                  Custom Qty (min {minSlabQty})
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={qtyInput}
+                  onChange={(e) => handleQtyInputChange(e.target.value)}
+                  onBlur={handleQtyInputBlur}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
               </div>
             </div>
 
-            {/* Artwork Attachment Status */}
-            <div className="mt-5">
-              <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                Attached Print File
+            {/* Column 3: Pricing Summary, Total & CTA */}
+            <div className="min-w-0 space-y-3">
+              <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>Unit Rate</span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(pricing.unitRate)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Subtotal ({pricing.quantity} pcs)</span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(pricing.subtotal)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>GST (18%)</span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(pricing.gstAmount)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
+                  <span>Total</span>
+                  <span>{formatINR(pricing.totalAmount)}</span>
+                </div>
               </div>
-              {confirmedDesign ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-                  <div className="flex items-start gap-3">
-                    {confirmedDesign.previewThumbnailUrl ? (
-                      <img
-                        src={confirmedDesign.previewThumbnailUrl}
-                        alt={confirmedDesign.designFileName}
-                        className="h-14 w-14 shrink-0 rounded-lg border border-emerald-200 bg-white object-contain"
-                        style={getShapePreviewStyle(confirmedDesign.shapeMask)}
-                      />
-                    ) : (
-                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700">
-                        {isConfirmedCdr ? (
-                          <FileCode2 className="h-7 w-7" />
-                        ) : (
-                          <FileText className="h-7 w-7 text-blue-600" />
-                        )}
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                        <CheckCircle2 className="h-4 w-4 shrink-0" />
-                        <span>
-                          {confirmedDesign.designSource === 'studio'
-                            ? '3x Studio PNG Ready'
-                            : isConfirmedCdr
-                            ? 'CorelDRAW (.CDR) Ready'
-                            : isConfirmedPdf
-                            ? 'Print PDF Ready'
-                            : 'Artwork Ready'}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-xs font-medium text-slate-700">
-                        {confirmedDesign.designFileName}
-                      </p>
-                      {confirmedDesign.exportedPages &&
-                        confirmedDesign.exportedPages.length > 1 && (
-                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
-                            {confirmedDesign.exportedPages.length} sides/pages exported
-                          </p>
-                        )}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                  {activeTab === 'studio'
-                    ? 'Customize your design and click "Confirm Design (Export 3x PNG)" to attach artwork.'
-                    : 'Drop your .pdf, .png, .jpg, or .cdr file and click "Confirm & Upload Print File".'}
-                </div>
+
+              {confirmedDesign && confirmedDesign.designSource === 'studio' && (
+                <button
+                  type="button"
+                  onClick={() => setSmartPreviewOpen(true)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
+                >
+                  <span>
+                    {preflightApproved
+                      ? 'Proof Approved (View Smart Preview)'
+                      : 'Review Smart Preview & Approve'}
+                  </span>
+                </button>
               )}
-            </div>
 
-            {confirmedDesign && confirmedDesign.designSource === 'studio' && (
               <button
                 type="button"
-                onClick={() => setSmartPreviewOpen(true)}
-                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
+                disabled={
+                  !confirmedDesign ||
+                  addedFeedback ||
+                  (confirmedDesign.designSource === 'studio' && !preflightApproved)
+                }
+                onClick={handleAddToCart}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                <span>
-                  {preflightApproved
-                    ? 'Proof Approved (View Smart Preview)'
-                    : 'Review Smart Preview & Approve'}
-                </span>
+                {addedFeedback ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Redirecting to Cart...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart className="h-4 w-4" />
+                    <span>
+                      {confirmedDesign?.designSource === 'studio' && !preflightApproved
+                        ? 'Approve Smart Preview to Add'
+                        : 'Add to Cart & Proceed'}
+                    </span>
+                  </>
+                )}
               </button>
-            )}
-
-            <button
-              type="button"
-              disabled={
-                !confirmedDesign ||
-                addedFeedback ||
-                (confirmedDesign.designSource === 'studio' && !preflightApproved)
-              }
-              onClick={handleAddToCart}
-              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
-            >
-              {addedFeedback ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Redirecting to Cart...</span>
-                </>
-              ) : (
-                <>
-                  <ShoppingCart className="h-4 w-4" />
-                  <span>
-                    {confirmedDesign?.designSource === 'studio' && !preflightApproved
-                      ? 'Approve Smart Preview to Add'
-                      : 'Add to Cart & Proceed'}
-                  </span>
-                </>
-              )}
-            </button>
+            </div>
           </div>
-        </aside>
+        </section>
       </div>
 
       {/* Module 11 & 12: Smart Preview & Preflight Approval Modal */}

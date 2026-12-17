@@ -1636,12 +1636,13 @@ export default function CanvasEditor({
     }
 
     const updateResponsiveScale = () => {
-      const availableWidth = Math.max(200, wrapper.clientWidth - 16);
-      const maxHeight = 520;
+      const horizontalPadding = window.innerWidth >= 640 ? 32 : 16;
+      const availableWidth = Math.max(200, wrapper.clientWidth - horizontalPadding);
+      const maxHeight = 620;
       const scale = Math.min(
         availableWidth / canvasWidthPx,
         maxHeight / canvasHeightPx,
-        1
+        1.15
       );
       const displayWidth = Math.round(canvasWidthPx * scale);
       const displayHeight = Math.round(canvasHeightPx * scale);
@@ -3673,7 +3674,7 @@ export default function CanvasEditor({
           ref={wrapperRef}
           className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
         >
-          <div className="flex w-full max-w-full justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto">
+          <div className="flex w-fit max-w-full justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto">
             <canvas ref={canvasElRef} />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-3 px-2 text-center text-xs text-slate-600">
@@ -3742,7 +3743,7 @@ export default function CanvasEditor({
                 </span>
               )}
             </div>
-            <div className="flex max-h-[460px] gap-2 overflow-x-auto md:flex-col md:overflow-x-hidden md:overflow-y-auto">
+            <div className="flex max-h-[560px] gap-2 overflow-x-auto md:flex-col md:overflow-x-hidden md:overflow-y-auto">
               {pages.map((slot, idx) => {
                 const isActive = slot.id === activePageId;
                 return (
