@@ -73,6 +73,17 @@ const QUICK_COLOR_SWATCHES: { name: string; hex: string }[] = [
 
 const UPLOAD_TIMEOUT_MS = 20000;
 
+interface PrintableBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
+
+type ShapeOverlayObject = FabricImage & { isShapeOverlay?: boolean };
+
 function isTextObject(obj: FabricObject | null | undefined): obj is IText {
   return Boolean(
     obj &&
@@ -176,11 +187,13 @@ export default function CanvasEditor({
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
   const bleedGuideRef = useRef<Rect | null>(null);
-  const shapeOverlayRef = useRef<FabricImage | null>(null);
+  const shapeOverlayRef = useRef<ShapeOverlayObject | null>(null);
   const shapeBaseScaleRef = useRef<number>(1);
   const showShapeGuideRef = useRef<boolean>(true);
   const mockupScalePctRef = useRef<number>(100);
   const isEditingMockupRef = useRef<boolean>(false);
+  const starterObjectsRef = useRef<IText[]>([]);
+  const hasUserEditedRef = useRef<boolean>(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [hasSelection, setHasSelection] = useState(false);
@@ -238,12 +251,169 @@ export default function CanvasEditor({
     }
   }
 
+  function getPrintableBounds(canvas?: Canvas | null): PrintableBounds {
+    const shapeOverlay = shapeOverlayRef.current;
+    if (
+      shapeOverlay &&
+      shapeOverlay.visible !== false &&
+      (!canvas || canvas.contains(shapeOverlay))
+    ) {
+      const rect = shapeOverlay.getBoundingRect();
+      const padX = Math.max(8, rect.width * 0.06);
+      const padY = Math.max(8, rect.height * 0.06);
+      const left = Math.max(0, Math.min(canvasWidthPx - 20, rect.left + padX));
+      const top = Math.max(0, Math.min(canvasHeightPx - 20, rect.top + padY));
+      const right = Math.min(
+        canvasWidthPx,
+        Math.max(left + 20, rect.left + rect.width - padX)
+      );
+      const bottom = Math.min(
+        canvasHeightPx,
+        Math.max(top + 20, rect.top + rect.height - padY)
+      );
+
+      return {
+        left,
+        top,
+        width: right - left,
+        height: bottom - top,
+        right,
+        bottom,
+      };
+    }
+
+    const left = bleedInset;
+    const top = bleedInset;
+    const width = Math.max(20, canvasWidthPx - bleedInset * 2);
+    const height = Math.max(20, canvasHeightPx - bleedInset * 2);
+    return {
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+    };
+  }
+
+  function syncBleedGuideToBounds(canvas: Canvas) {
+    const guide = bleedGuideRef.current;
+    if (!guide) return;
+    const bounds = getPrintableBounds(canvas);
+    guide.set({
+      left: bounds.left,
+      top: bounds.top,
+      width: bounds.width,
+      height: bounds.height,
+      selectable: false,
+      evented: false,
+      hoverCursor: 'default',
+      excludeFromExport: true,
+    });
+    guide.setCoords();
+  }
+
+  function clampObjectToBounds(obj: FabricObject, bounds: PrintableBounds) {
+    obj.setCoords();
+    let rect = obj.getBoundingRect();
+
+    if (
+      (rect.width > bounds.width || rect.height > bounds.height) &&
+      rect.width > 0 &&
+      rect.height > 0
+    ) {
+      const ratio = Math.min(
+        bounds.width / rect.width,
+        bounds.height / rect.height
+      );
+      obj.set({
+        scaleX: (obj.scaleX ?? 1) * ratio,
+        scaleY: (obj.scaleY ?? 1) * ratio,
+      });
+      obj.setCoords();
+      rect = obj.getBoundingRect();
+    }
+
+    let dx = 0;
+    let dy = 0;
+    if (rect.left < bounds.left) {
+      dx = bounds.left - rect.left;
+    } else if (rect.left + rect.width > bounds.right) {
+      dx = bounds.right - (rect.left + rect.width);
+    }
+
+    if (rect.top < bounds.top) {
+      dy = bounds.top - rect.top;
+    } else if (rect.top + rect.height > bounds.bottom) {
+      dy = bounds.bottom - (rect.top + rect.height);
+    }
+
+    if (dx !== 0 || dy !== 0) {
+      obj.set({
+        left: (obj.left ?? 0) + dx,
+        top: (obj.top ?? 0) + dy,
+      });
+      obj.setCoords();
+    }
+  }
+
+  function clampAllUserObjectsToBounds(canvas: Canvas) {
+    const bounds = getPrintableBounds(canvas);
+    canvas.getObjects().forEach((obj) => {
+      if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
+        clampObjectToBounds(obj, bounds);
+      }
+    });
+  }
+
+  function fitObjectInsideBounds(
+    obj: FabricObject,
+    bounds: PrintableBounds,
+    maxWidthRatio = 0.8,
+    maxHeightRatio = 0.8,
+    centerYOffsetRatio = 0.5
+  ) {
+    obj.set({
+      left: bounds.left + bounds.width / 2,
+      top: bounds.top + bounds.height * centerYOffsetRatio,
+      originX: 'center',
+      originY: 'center',
+    });
+    obj.setCoords();
+
+    const rect = obj.getBoundingRect();
+    const maxW = bounds.width * maxWidthRatio;
+    const maxH = bounds.height * maxHeightRatio;
+    if (
+      (rect.width > maxW || rect.height > maxH) &&
+      rect.width > 0 &&
+      rect.height > 0
+    ) {
+      const ratio = Math.min(maxW / rect.width, maxH / rect.height);
+      if (isTextObject(obj)) {
+        const nextFontSize = Math.max(
+          10,
+          Math.floor((obj.fontSize ?? 32) * ratio)
+        );
+        obj.set('fontSize', nextFontSize);
+      } else {
+        obj.set({
+          scaleX: (obj.scaleX ?? 1) * ratio,
+          scaleY: (obj.scaleY ?? 1) * ratio,
+        });
+      }
+      obj.setCoords();
+    }
+
+    clampObjectToBounds(obj, bounds);
+  }
+
   function syncMockupScaleFromOverlay(shapeOverlay: FabricImage) {
     const baseScale = shapeBaseScaleRef.current || 1;
     const avgScale =
       ((shapeOverlay.scaleX ?? baseScale) + (shapeOverlay.scaleY ?? baseScale)) /
       2;
-    const pct = Math.max(10, Math.round((avgScale / baseScale) * 100));
+    const pct = Math.max(30, Math.min(150, Math.round((avgScale / baseScale) * 100)));
     setMockupScalePct(pct);
     mockupScalePctRef.current = pct;
   }
@@ -258,14 +428,26 @@ export default function CanvasEditor({
 
     if (enabled) {
       applyTouchControls(shapeOverlay);
+      shapeOverlay.setControlsVisibility({
+        mt: false,
+        mb: false,
+        ml: false,
+        mr: false,
+        mtr: false,
+        tl: true,
+        tr: true,
+        bl: true,
+        br: true,
+      });
       shapeOverlay.set({
         selectable: true,
         evented: true,
         hasControls: true,
         hasBorders: true,
-        lockUniScaling: false,
+        lockUniScaling: true,
+        lockScalingFlip: true,
         hoverCursor: 'move',
-        excludeFromExport: true,
+        excludeFromExport: false,
       });
       shapeOverlay.setCoords();
       canvas.sendObjectToBack(shapeOverlay);
@@ -280,13 +462,17 @@ export default function CanvasEditor({
       evented: false,
       hasControls: false,
       hasBorders: false,
+      lockUniScaling: true,
+      lockScalingFlip: true,
       hoverCursor: 'default',
-      excludeFromExport: true,
+      excludeFromExport: false,
     });
     if (canvas.getActiveObject() === shapeOverlay) {
       canvas.discardActiveObject();
     }
     shapeOverlay.setCoords();
+    syncBleedGuideToBounds(canvas);
+    clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     syncMockupScaleFromOverlay(shapeOverlay);
     canvas.requestRenderAll();
@@ -320,6 +506,7 @@ export default function CanvasEditor({
       backgroundColor: '#ffffff',
       preserveObjectStacking: true,
       selection: true,
+      uniformScaling: true,
     });
 
     fabricRef.current = canvas;
@@ -343,19 +530,23 @@ export default function CanvasEditor({
 
     let isCancelled = false;
     isEditingMockupRef.current = false;
+    hasUserEditedRef.current = false;
+    starterObjectsRef.current = [];
     setIsEditingMockup(false);
     setShapeLoaded(false);
 
     const loadShapeOverlay = async () => {
       if (!templatePngUrl) return;
       try {
-        let shapeImg: FabricImage;
+        let shapeImg: ShapeOverlayObject;
         try {
-          shapeImg = await FabricImage.fromURL(templatePngUrl, {
+          shapeImg = (await FabricImage.fromURL(templatePngUrl, {
             crossOrigin: 'anonymous',
-          });
+          })) as ShapeOverlayObject;
         } catch {
-          shapeImg = await FabricImage.fromURL(templatePngUrl);
+          shapeImg = (await FabricImage.fromURL(
+            templatePngUrl
+          )) as ShapeOverlayObject;
         }
         if (isCancelled) return;
         const imgW = shapeImg.width || canvasWidthPx;
@@ -364,6 +555,17 @@ export default function CanvasEditor({
         shapeBaseScaleRef.current = fitScale;
         const initialScale = fitScale * (mockupScalePctRef.current / 100);
 
+        shapeImg.setControlsVisibility({
+          mt: false,
+          mb: false,
+          ml: false,
+          mr: false,
+          mtr: false,
+          tl: true,
+          tr: true,
+          bl: true,
+          br: true,
+        });
         shapeImg.set({
           left: canvasWidthPx / 2,
           top: canvasHeightPx / 2,
@@ -373,14 +575,33 @@ export default function CanvasEditor({
           scaleY: initialScale,
           selectable: false,
           evented: false,
+          hasControls: false,
+          hasBorders: false,
+          lockUniScaling: true,
+          lockScalingFlip: true,
           hoverCursor: 'default',
-          excludeFromExport: true,
+          excludeFromExport: false,
           visible: showShapeGuideRef.current,
         });
+        shapeImg.isShapeOverlay = true;
 
         shapeOverlayRef.current = shapeImg;
         setShapeLoaded(true);
         canvas.add(shapeImg);
+        shapeImg.setCoords();
+        syncBleedGuideToBounds(canvas);
+
+        const bounds = getPrintableBounds(canvas);
+        if (!hasUserEditedRef.current && starterObjectsRef.current.length === 2) {
+          const [titleObj, subtitleObj] = starterObjectsRef.current;
+          if (canvas.contains(titleObj)) {
+            fitObjectInsideBounds(titleObj, bounds, 0.8, 0.35, 0.42);
+          }
+          if (canvas.contains(subtitleObj)) {
+            fitObjectInsideBounds(subtitleObj, bounds, 0.8, 0.25, 0.58);
+          }
+        }
+        clampAllUserObjectsToBounds(canvas);
         keepBleedGuideOnTop(canvas);
         canvas.renderAll();
       } catch {
@@ -389,32 +610,36 @@ export default function CanvasEditor({
     };
 
     const addDefaultStarterText = () => {
+      const bounds = getPrintableBounds(canvas);
       const starterTitle = new IText(productName, {
-        left: canvasWidthPx / 2,
-        top: canvasHeightPx * 0.42,
+        left: bounds.left + bounds.width / 2,
+        top: bounds.top + bounds.height * 0.42,
         originX: 'center',
         originY: 'center',
         fontFamily: 'Inter',
-        fontSize: Math.max(28, Math.round(canvasHeightPx * 0.075)),
+        fontSize: Math.max(24, Math.round(bounds.height * 0.085)),
         fontWeight: 'bold',
         fill: '#0f172a',
       });
       applyTouchControls(starterTitle);
+      fitObjectInsideBounds(starterTitle, bounds, 0.8, 0.35, 0.42);
 
       const starterSubtitle = new IText(
         'Double-click to edit or add your logo',
         {
-          left: canvasWidthPx / 2,
-          top: canvasHeightPx * 0.56,
+          left: bounds.left + bounds.width / 2,
+          top: bounds.top + bounds.height * 0.58,
           originX: 'center',
           originY: 'center',
           fontFamily: 'Inter',
-          fontSize: Math.max(18, Math.round(canvasHeightPx * 0.042)),
+          fontSize: Math.max(16, Math.round(bounds.height * 0.048)),
           fill: '#475569',
         }
       );
       applyTouchControls(starterSubtitle);
+      fitObjectInsideBounds(starterSubtitle, bounds, 0.8, 0.25, 0.58);
 
+      starterObjectsRef.current = [starterTitle, starterSubtitle];
       canvas.add(starterTitle, starterSubtitle);
     };
 
@@ -483,18 +708,87 @@ export default function CanvasEditor({
       setSelectedIsText(false);
       setTextValue('');
     };
-    const handleModified = () => {
+    const handleObjectMoving = (e: { target?: FabricObject }) => {
+      const target = e.target;
+      if (!target || target === bleedGuideRef.current) return;
+      if (target === shapeOverlayRef.current) {
+        syncBleedGuideToBounds(canvas);
+        clampAllUserObjectsToBounds(canvas);
+        keepBleedGuideOnTop(canvas);
+        return;
+      }
+      hasUserEditedRef.current = true;
+      clampObjectToBounds(target, getPrintableBounds(canvas));
+    };
+    const handleObjectScaling = (e: { target?: FabricObject }) => {
+      const target = e.target;
+      if (!target || target === bleedGuideRef.current) return;
+      if (target === shapeOverlayRef.current) {
+        const baseScale = shapeBaseScaleRef.current || 1;
+        const avgScale =
+          ((target.scaleX ?? baseScale) + (target.scaleY ?? baseScale)) / 2;
+        const clampedScale = Math.max(
+          baseScale * 0.3,
+          Math.min(baseScale * 1.5, avgScale)
+        );
+        target.set({
+          scaleX: clampedScale,
+          scaleY: clampedScale,
+        });
+        target.setCoords();
+
+        const pct = Math.max(
+          30,
+          Math.min(150, Math.round((clampedScale / baseScale) * 100))
+        );
+        setMockupScalePct(pct);
+        mockupScalePctRef.current = pct;
+
+        syncBleedGuideToBounds(canvas);
+        clampAllUserObjectsToBounds(canvas);
+        keepBleedGuideOnTop(canvas);
+        return;
+      }
+      hasUserEditedRef.current = true;
+      clampObjectToBounds(target, getPrintableBounds(canvas));
       syncSelectionState(canvas);
-      keepBleedGuideOnTop(canvas);
+    };
+    const handleTextChanged = () => {
+      hasUserEditedRef.current = true;
+      const active = canvas.getActiveObject();
+      if (
+        active &&
+        active !== bleedGuideRef.current &&
+        active !== shapeOverlayRef.current
+      ) {
+        clampObjectToBounds(active, getPrintableBounds(canvas));
+      }
+      syncSelectionState(canvas);
+    };
+    const handleModified = (e?: { target?: FabricObject }) => {
+      if (
+        e?.target &&
+        e.target !== bleedGuideRef.current &&
+        e.target !== shapeOverlayRef.current
+      ) {
+        hasUserEditedRef.current = true;
+        clampObjectToBounds(e.target, getPrintableBounds(canvas));
+      }
+      syncSelectionState(canvas);
       if (isEditingMockupRef.current && shapeOverlayRef.current) {
         syncMockupScaleFromOverlay(shapeOverlayRef.current);
+        syncBleedGuideToBounds(canvas);
+        clampAllUserObjectsToBounds(canvas);
       }
+      keepBleedGuideOnTop(canvas);
     };
 
     canvas.on('selection:created', handleSelection);
     canvas.on('selection:updated', handleSelection);
     canvas.on('selection:cleared', handleClearSelection);
-    canvas.on('text:changed', handleSelection);
+    canvas.on('text:changed', handleTextChanged);
+    canvas.on('object:moving', handleObjectMoving);
+    canvas.on('object:scaling', handleObjectScaling);
     canvas.on('object:added', handleModified);
     canvas.on('object:removed', handleModified);
     canvas.on('object:modified', handleModified);
@@ -556,10 +850,12 @@ export default function CanvasEditor({
     if (isEditingMockupRef.current) {
       setMockupEditMode(false);
     }
+    hasUserEditedRef.current = true;
 
+    const bounds = getPrintableBounds(canvas);
     const text = new IText('New Print Text', {
-      left: canvasWidthPx / 2,
-      top: canvasHeightPx / 2,
+      left: bounds.left + bounds.width / 2,
+      top: bounds.top + bounds.height / 2,
       originX: 'center',
       originY: 'center',
       fontFamily,
@@ -569,6 +865,7 @@ export default function CanvasEditor({
       fill: fillColor,
     });
     applyTouchControls(text);
+    fitObjectInsideBounds(text, bounds, 0.8, 0.8, 0.5);
 
     canvas.add(text);
     canvas.bringObjectToFront(text);
@@ -585,7 +882,9 @@ export default function CanvasEditor({
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
       active.set('text', value);
+      clampObjectToBounds(active, getPrintableBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -597,7 +896,9 @@ export default function CanvasEditor({
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
       active.set('fontFamily', nextFont);
+      clampObjectToBounds(active, getPrintableBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -610,7 +911,9 @@ export default function CanvasEditor({
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
       active.set('fontSize', clamped);
+      clampObjectToBounds(active, getPrintableBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -623,7 +926,9 @@ export default function CanvasEditor({
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
       active.set('fontWeight', next ? 'bold' : 'normal');
+      clampObjectToBounds(active, getPrintableBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -712,21 +1017,26 @@ export default function CanvasEditor({
       const img = await FabricImage.fromURL(publicUrl, {
         crossOrigin: 'anonymous',
       });
-      const safeWidth = canvasWidthPx - bleedInset * 4;
-      const safeHeight = canvasHeightPx - bleedInset * 4;
+      hasUserEditedRef.current = true;
+      const bounds = getPrintableBounds(canvas);
       const imgW = img.width || 200;
       const imgH = img.height || 200;
-      const scale = Math.min(safeWidth / imgW, safeHeight / imgH, 1) * 0.65;
+      const initialScale = Math.min(
+        (bounds.width * 0.8) / imgW,
+        (bounds.height * 0.8) / imgH,
+        1
+      );
 
       img.set({
-        left: canvasWidthPx / 2,
-        top: canvasHeightPx / 2,
+        left: bounds.left + bounds.width / 2,
+        top: bounds.top + bounds.height / 2,
         originX: 'center',
         originY: 'center',
-        scaleX: scale,
-        scaleY: scale,
+        scaleX: initialScale,
+        scaleY: initialScale,
       });
       applyTouchControls(img);
+      fitObjectInsideBounds(img, bounds, 0.8, 0.8, 0.5);
 
       canvas.add(img);
       canvas.bringObjectToFront(img);
@@ -829,9 +1139,11 @@ export default function CanvasEditor({
     const shapeOverlay = shapeOverlayRef.current;
     if (canvas && shapeOverlay) {
       shapeOverlay.set('visible', next);
+      syncBleedGuideToBounds(canvas);
       if (next) {
-        keepBleedGuideOnTop(canvas);
+        clampAllUserObjectsToBounds(canvas);
       }
+      keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
     }
   }
@@ -856,6 +1168,8 @@ export default function CanvasEditor({
       scaleY: nextScale,
     });
     shapeOverlay.setCoords();
+    syncBleedGuideToBounds(canvas);
+    clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
   }
@@ -888,16 +1202,20 @@ export default function CanvasEditor({
         guide.set('visible', false);
       }
       if (shapeOverlay) {
-        shapeOverlay.set('visible', false);
+        shapeOverlay.set({
+          excludeFromExport: false,
+          visible: true,
+        });
+        canvas.sendObjectToBack(shapeOverlay);
       }
+      canvas.requestRenderAll();
       canvas.renderAll();
 
       const blob = await canvas.toBlob({
         format: 'png',
         multiplier: 3,
         quality: 1,
-        filter: (obj) =>
-          !obj.excludeFromExport && obj !== guide && obj !== shapeOverlay,
+        filter: (obj) => !obj.excludeFromExport && obj !== guide,
       });
 
       if (!blob) {
@@ -913,14 +1231,22 @@ export default function CanvasEditor({
         contentType: 'image/png',
       });
 
-      const serialized = canvas.toDatalessObject(['excludeFromExport']) as {
-        objects?: Array<{ excludeFromExport?: boolean }>;
+      const serialized = canvas.toDatalessObject([
+        'excludeFromExport',
+        'isShapeOverlay',
+      ]) as {
+        objects?: Array<{
+          excludeFromExport?: boolean;
+          isShapeOverlay?: boolean;
+        }>;
         [key: string]: unknown;
       };
       const cleanCanvasJson: Record<string, unknown> = {
         ...serialized,
         objects: Array.isArray(serialized.objects)
-          ? serialized.objects.filter((obj) => !obj.excludeFromExport)
+          ? serialized.objects.filter(
+              (obj) => !obj.excludeFromExport && !obj.isShapeOverlay
+            )
           : [],
       };
 
@@ -954,6 +1280,7 @@ export default function CanvasEditor({
       if (shapeOverlay) {
         shapeOverlay.set('visible', showShapeGuideRef.current);
       }
+      keepBleedGuideOnTop(canvas);
       canvas.renderAll();
       setIsExporting(false);
     }
