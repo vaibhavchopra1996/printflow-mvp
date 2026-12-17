@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Canvas,
+  Circle as FabricCircle,
   FabricImage,
   FabricObject,
+  Group,
   IText,
+  Polygon,
   Rect,
 } from 'fabric';
 import {
@@ -13,22 +16,68 @@ import {
   ArrowDown,
   ArrowUp,
   Bold,
+  BookOpen,
+  CalendarDays,
   CheckCircle2,
   Eye,
   EyeOff,
+  FileSpreadsheet,
+  Grid3X3,
   ImagePlus,
   Italic,
+  Layers,
   Loader2,
   Minus,
   Move,
   Palette,
   Plus,
   RotateCcw,
+  Ruler,
+  Scissors,
+  Shapes,
+  Sparkles,
   Trash2,
   Type,
+  UploadCloud,
 } from 'lucide-react';
+import {
+  DIARY_MATERIAL_SWATCHES,
+  DIE_CUT_SHAPES,
+  computeMockupImprintBoxPx,
+  computeStudioMarginGeometry,
+  createInitialStudioPages,
+  getShapePreviewStyle,
+  getStudioPageMode,
+  inferInitialDieCutShape,
+  isMockupStudioCategory,
+  supportsDieCutShapeSelector,
+  type BrochureFoldType,
+  type BrochureSide,
+  type DiaryMaterialColor,
+  type DieCutShapeType,
+  type EnvelopeSide,
+  type MonoCartonMode,
+  type StudioPageSlot,
+} from '@/config/studioPresets';
+import {
+  buildBillBookTableGroup,
+  buildCalendarStructuralGroup,
+  buildMarginAndStructuralOverlays,
+  buildMockupBackdropGroup,
+  createBillBookStarterTexts,
+  createCalendarStarterTexts,
+  traceAlphaContourCutline,
+  type TaggedFabricObject,
+} from '@/lib/studioGuides';
 import { createClient } from '@/lib/supabase/client';
 import { useCartStore } from '@/store/useCartStore';
+
+export interface ExportedPageEntry {
+  id: string;
+  label: string;
+  url: string;
+  fileName: string;
+}
 
 export interface CanvasConfirmResult {
   designFileUrl: string;
@@ -37,6 +86,8 @@ export interface CanvasConfirmResult {
   previewThumbnailUrl: string;
   canvasJson: Record<string, unknown>;
   canvas_json: Record<string, unknown>;
+  exportedPages?: ExportedPageEntry[];
+  shapeMask?: DieCutShapeType;
 }
 
 interface CanvasEditorProps {
@@ -44,6 +95,17 @@ interface CanvasEditorProps {
   canvasHeightPx: number;
   productSlug: string;
   productName: string;
+  productCategory?: string | null;
+  variantDimensions?: string | null;
+  brochureFold?: BrochureFoldType;
+  brochureSide?: BrochureSide;
+  envelopeSide?: EnvelopeSide;
+  onBrochureFoldChange?: (fold: BrochureFoldType) => void;
+  onBrochureSideChange?: (side: BrochureSide) => void;
+  onEnvelopeSideChange?: (side: EnvelopeSide) => void;
+  onCarryBagBackChange?: (enabled: boolean) => void;
+  onSwitchToUploadTab?: () => void;
+  include_template_in_export?: boolean;
   templatePngUrl?: string | null;
   initialCanvasJson?: Record<string, unknown> | null;
   onDesignConfirmed: (result: CanvasConfirmResult) => void;
@@ -72,6 +134,18 @@ const QUICK_COLOR_SWATCHES: { name: string; hex: string }[] = [
 ];
 
 const UPLOAD_TIMEOUT_MS = 20000;
+const MAX_UPLOAD_RETRIES = 2;
+
+const SERIALIZE_EXTRA_PROPS = [
+  'excludeFromExport',
+  'isShapeOverlay',
+  'isStudioOverlay',
+  'isStructuralBackground',
+  'isMockupBackdrop',
+  'isButterPaperTileGroup',
+  'isDieCutTrace',
+  'isStarterSubtitle',
+];
 
 interface PrintableBounds {
   left: number;
@@ -82,7 +156,18 @@ interface PrintableBounds {
   bottom: number;
 }
 
-type ShapeOverlayObject = FabricImage & { isShapeOverlay?: boolean };
+type ShapeOverlayObject = FabricImage & TaggedFabricObject;
+
+function isNonUserCanvasObject(obj: FabricObject | null | undefined): boolean {
+  if (!obj) return true;
+  const tagged = obj as TaggedFabricObject;
+  return Boolean(
+    tagged.isShapeOverlay ||
+      tagged.isStudioOverlay ||
+      tagged.isStructuralBackground ||
+      tagged.isMockupBackdrop
+  );
+}
 
 function isTextObject(obj: FabricObject | null | undefined): obj is IText {
   return Boolean(
@@ -91,7 +176,7 @@ function isTextObject(obj: FabricObject | null | undefined): obj is IText {
   );
 }
 
-function applyTouchControls(obj: FabricObject): void {
+function applyTouchControls(obj: FabricObject, lockUniform = false): void {
   obj.set({
     cornerSize: 14,
     touchCornerSize: 24,
@@ -99,7 +184,21 @@ function applyTouchControls(obj: FabricObject): void {
     cornerColor: '#2563EB',
     cornerStrokeColor: '#FFFFFF',
     borderColor: '#2563EB',
+    ...(lockUniform ? { lockUniScaling: true, lockScalingFlip: true } : {}),
   });
+  if (lockUniform) {
+    obj.setControlsVisibility({
+      mt: false,
+      mb: false,
+      ml: false,
+      mr: false,
+      mtr: true,
+      tl: true,
+      tr: true,
+      bl: true,
+      br: true,
+    });
+  }
 }
 
 async function uploadBlobViaSignedUrl(params: {
@@ -174,11 +273,57 @@ async function uploadBlobViaSignedUrl(params: {
   }
 }
 
+async function uploadBlobWithRetry(
+  params: {
+    folder: 'studio' | 'uploads' | 'templates';
+    productSlug: string;
+    fileName: string;
+    blob: Blob;
+    contentType: string;
+  },
+  onRetry?: (attempt: number) => void
+): Promise<string> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
+    try {
+      if (attempt > 0) {
+        onRetry?.(attempt);
+      }
+      return await uploadBlobViaSignedUrl(params);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      const isTransient =
+        msg.includes('timed out') ||
+        msg.includes('network') ||
+        msg.includes('fetch') ||
+        msg.includes('abort');
+      if (!isTransient || attempt === MAX_UPLOAD_RETRIES) {
+        throw err;
+      }
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Upload failed after retries.');
+}
+
 export default function CanvasEditor({
   canvasWidthPx,
   canvasHeightPx,
   productSlug,
   productName,
+  productCategory = null,
+  variantDimensions = null,
+  brochureFold = 'bi-fold',
+  brochureSide = 'outside',
+  envelopeSide = 'front',
+  onBrochureFoldChange,
+  onBrochureSideChange,
+  onEnvelopeSideChange,
+  onCarryBagBackChange,
+  onSwitchToUploadTab,
+  include_template_in_export,
   templatePngUrl = null,
   initialCanvasJson = null,
   onDesignConfirmed,
@@ -186,12 +331,19 @@ export default function CanvasEditor({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
-  const bleedGuideRef = useRef<Rect | null>(null);
+  const studioOverlaysRef = useRef<TaggedFabricObject[]>([]);
+  const structuralBgRef = useRef<TaggedFabricObject[]>([]);
+  const mockupBackdropRef = useRef<TaggedFabricObject | null>(null);
   const shapeOverlayRef = useRef<ShapeOverlayObject | null>(null);
+  const butterSourceObjRef = useRef<FabricObject | null>(null);
+  const uploadedPngForCutlineRef = useRef<FabricImage | null>(null);
   const shapeBaseScaleRef = useRef<number>(1);
   const showShapeGuideRef = useRef<boolean>(true);
+  const showMarginGuidesRef = useRef<boolean>(true);
+  const includeMockupProofRef = useRef<boolean>(include_template_in_export ?? true);
   const mockupScalePctRef = useRef<number>(100);
   const isEditingMockupRef = useRef<boolean>(false);
+  const isInitializingRef = useRef<boolean>(false);
   const starterObjectsRef = useRef<IText[]>([]);
   const hasUserEditedRef = useRef<boolean>(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -199,6 +351,10 @@ export default function CanvasEditor({
   const [hasSelection, setHasSelection] = useState(false);
   const [selectedIsText, setSelectedIsText] = useState(false);
   const [showShapeGuide, setShowShapeGuide] = useState(true);
+  const [showMarginGuides, setShowMarginGuides] = useState(true);
+  const [includeMockupProof, setIncludeMockupProof] = useState(
+    include_template_in_export ?? true
+  );
   const [shapeLoaded, setShapeLoaded] = useState(false);
   const [mockupScalePct, setMockupScalePct] = useState(100);
   const [isEditingMockup, setIsEditingMockup] = useState(false);
@@ -212,25 +368,150 @@ export default function CanvasEditor({
   const [objectCount, setObjectCount] = useState(0);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportProgressText, setExportProgressText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedUrl, setConfirmedUrl] = useState<string | null>(null);
 
-  const bleedInset = Math.max(
-    18,
-    Math.round(Math.min(canvasWidthPx, canvasHeightPx) * 0.04)
+  // Module 4: Multi-Side / Multi-Page State
+  const pageMode = getStudioPageMode(productCategory);
+  const [carryBagBackEnabled, setCarryBagBackEnabled] = useState(false);
+  const [cataloguePageCount, setCataloguePageCount] = useState<number>(8);
+  const [pages, setPages] = useState<StudioPageSlot[]>(() => {
+    const savedPages = (initialCanvasJson as { pages?: StudioPageSlot[] } | null)?.pages;
+    if (Array.isArray(savedPages) && savedPages.length > 0) {
+      return savedPages;
+    }
+    const init = createInitialStudioPages({
+      category: productCategory,
+      carryBagBackEnabled: false,
+      cataloguePageCount: 8,
+    });
+    return init;
+  });
+  const [activePageId, setActivePageId] = useState<string>(() => {
+    const savedPages = (initialCanvasJson as { pages?: StudioPageSlot[] } | null)?.pages;
+    if (Array.isArray(savedPages) && savedPages.length > 0) {
+      return savedPages[0].id;
+    }
+    const init = createInitialStudioPages({
+      category: productCategory,
+      carryBagBackEnabled: false,
+      cataloguePageCount: 8,
+    });
+    const jan = init.find((p) => p.calendarLeaf === 'JANUARY 2027');
+    return jan ? jan.id : init[0].id;
+  });
+
+  const pagesRef = useRef<StudioPageSlot[]>(pages);
+  pagesRef.current = pages;
+  const activePageIdRef = useRef<string>(activePageId);
+  activePageIdRef.current = activePageId;
+
+  // Module 5: Die-Cut Shape & Cutline Tracer
+  const [dieCutShape, setDieCutShape] = useState<DieCutShapeType>(() => {
+    const saved = (initialCanvasJson as { shape_mask?: DieCutShapeType } | null)?.shape_mask;
+    if (saved) return saved;
+    return inferInitialDieCutShape({
+      category: productCategory,
+      productSlug,
+      productName,
+      variantDimensions,
+    });
+  });
+  const [cutlineTabOpen, setCutlineTabOpen] = useState(false);
+  const [hasUploadedPngForCutline, setHasUploadedPngForCutline] = useState(false);
+  const [cutlineThreshold, setCutlineThreshold] = useState(128);
+  const [cutlineBorderMm, setCutlineBorderMm] = useState(3);
+  const [cutlineColor, setCutlineColor] = useState<'#EC4899' | '#06B6D4'>('#EC4899');
+
+  // Module 7: Mockup Material Swatch & Mono Carton Mode
+  const [diaryColor, setDiaryColor] = useState<DiaryMaterialColor>('blue');
+  const [monoCartonMode, setMonoCartonMode] = useState<MonoCartonMode>('mode-a');
+  const [diaryGraphicsOpen, setDiaryGraphicsOpen] = useState(false);
+
+  // Module 8: Category-specific state
+  const [billBookGridEnabled, setBillBookGridEnabled] = useState(true);
+  const [calendarLeaf, setCalendarLeaf] = useState<string>('JANUARY 2027');
+
+  // Module 9: Butter Paper tiling state
+  const [tileMode, setTileMode] = useState<'single' | 'grid' | 'diagonal'>('single');
+  const [tileScalePct, setTileScalePct] = useState<number>(60);
+  const [tileSpacingPx, setTileSpacingPx] = useState<number>(40);
+  const [tileRotationDeg, setTileRotationDeg] = useState<number>(0);
+
+  const isBrochure = productCategory === 'Brochure';
+  const isEnvelope = productCategory === 'Envelopes';
+  const isNotepad = productCategory === 'Notepad';
+  const isCalendar =
+    productCategory === 'Table Calendar' || productCategory === 'Wall Calendar';
+  const isButterPaper = productCategory === 'Butter Paper';
+  const isDiary = productCategory === 'Diary';
+  const isCarryBag = productCategory === 'Carry Bag';
+  const isMonoCarton =
+    productCategory === 'Mono Carton (Hamper Box, Burger Box, Sandwich Box, etc.)';
+  const isCatalogue = productCategory === 'Catalogue';
+  const isMockupMode = isMockupStudioCategory(productCategory, monoCartonMode);
+  const showShapeSelector = supportsDieCutShapeSelector(productCategory);
+  const showCutlineTab =
+    productCategory === 'Stickers and Labels' ||
+    productCategory === 'Sunboard 3mm and 5mm' ||
+    dieCutShape === 'custom';
+
+  const activePage = useMemo(
+    () => pages.find((p) => p.id === activePageId) ?? pages[0],
+    [pages, activePageId]
   );
+
+  const marginGeometry = useMemo(
+    () =>
+      computeStudioMarginGeometry({
+        canvasWidthPx,
+        canvasHeightPx,
+        category: productCategory,
+        productSlug,
+        productName,
+        variantDimensions,
+        brochureFold,
+        envelopeSide,
+      }),
+    [
+      canvasWidthPx,
+      canvasHeightPx,
+      productCategory,
+      productSlug,
+      productName,
+      variantDimensions,
+      brochureFold,
+      envelopeSide,
+    ]
+  );
+
+  const marginGeometryRef = useRef(marginGeometry);
+  marginGeometryRef.current = marginGeometry;
+
+  useEffect(() => {
+    if (typeof include_template_in_export === 'boolean') {
+      includeMockupProofRef.current = include_template_in_export;
+      setIncludeMockupProof(include_template_in_export);
+    }
+  }, [include_template_in_export]);
 
   function syncSelectionState(canvas: Canvas) {
     const active = canvas.getActiveObject();
-    if (
-      !active ||
-      active === bleedGuideRef.current ||
-      active === shapeOverlayRef.current
-    ) {
+    if (!active || isNonUserCanvasObject(active)) {
       setHasSelection(false);
       setSelectedIsText(false);
       setTextValue('');
       return;
+    }
+
+    if (isButterPaper && !(active as TaggedFabricObject).isButterPaperTileGroup) {
+      butterSourceObjRef.current = active;
+    }
+
+    if (active.type === 'image') {
+      uploadedPngForCutlineRef.current = active as FabricImage;
+      setHasUploadedPngForCutline(true);
     }
 
     setHasSelection(true);
@@ -252,6 +533,24 @@ export default function CanvasEditor({
   }
 
   function getPrintableBounds(canvas?: Canvas | null): PrintableBounds {
+    const imprintBox = computeMockupImprintBoxPx({
+      canvasWidthPx,
+      canvasHeightPx,
+      category: productCategory,
+      variantDimensions,
+      monoCartonMode,
+    });
+    if (imprintBox) {
+      return {
+        left: imprintBox.left,
+        top: imprintBox.top,
+        width: imprintBox.width,
+        height: imprintBox.height,
+        right: imprintBox.left + imprintBox.width,
+        bottom: imprintBox.top + imprintBox.height,
+      };
+    }
+
     const shapeOverlay = shapeOverlayRef.current;
     if (
       shapeOverlay &&
@@ -282,35 +581,52 @@ export default function CanvasEditor({
       };
     }
 
-    const left = bleedInset;
-    const top = bleedInset;
-    const width = Math.max(20, canvasWidthPx - bleedInset * 2);
-    const height = Math.max(20, canvasHeightPx - bleedInset * 2);
+    const safe = marginGeometryRef.current.safeBoxPx;
     return {
-      left,
-      top,
-      width,
-      height,
-      right: left + width,
-      bottom: top + height,
+      left: safe.left,
+      top: safe.top,
+      width: safe.width,
+      height: safe.height,
+      right: safe.left + safe.width,
+      bottom: safe.top + safe.height,
     };
   }
 
-  function syncBleedGuideToBounds(canvas: Canvas) {
-    const guide = bleedGuideRef.current;
-    if (!guide) return;
-    const bounds = getPrintableBounds(canvas);
-    guide.set({
-      left: bounds.left,
-      top: bounds.top,
-      width: bounds.width,
-      height: bounds.height,
-      selectable: false,
-      evented: false,
-      hoverCursor: 'default',
-      excludeFromExport: true,
+  function getInteractiveClampBounds(canvas?: Canvas | null): PrintableBounds {
+    const imprintBox = computeMockupImprintBoxPx({
+      canvasWidthPx,
+      canvasHeightPx,
+      category: productCategory,
+      variantDimensions,
+      monoCartonMode,
     });
-    guide.setCoords();
+    if (imprintBox) {
+      return {
+        left: imprintBox.left,
+        top: imprintBox.top,
+        width: imprintBox.width,
+        height: imprintBox.height,
+        right: imprintBox.left + imprintBox.width,
+        bottom: imprintBox.top + imprintBox.height,
+      };
+    }
+
+    const shapeOverlay = shapeOverlayRef.current;
+    if (
+      shapeOverlay &&
+      shapeOverlay.visible !== false &&
+      (!canvas || canvas.contains(shapeOverlay))
+    ) {
+      return getPrintableBounds(canvas);
+    }
+    return {
+      left: 0,
+      top: 0,
+      width: canvasWidthPx,
+      height: canvasHeightPx,
+      right: canvasWidthPx,
+      bottom: canvasHeightPx,
+    };
   }
 
   function clampObjectToBounds(obj: FabricObject, bounds: PrintableBounds) {
@@ -358,9 +674,9 @@ export default function CanvasEditor({
   }
 
   function clampAllUserObjectsToBounds(canvas: Canvas) {
-    const bounds = getPrintableBounds(canvas);
+    const bounds = getInteractiveClampBounds(canvas);
     canvas.getObjects().forEach((obj) => {
-      if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
+      if (!isNonUserCanvasObject(obj)) {
         clampObjectToBounds(obj, bounds);
       }
     });
@@ -418,6 +734,35 @@ export default function CanvasEditor({
     mockupScalePctRef.current = pct;
   }
 
+  const keepBleedGuideOnTop = useCallback((canvas: Canvas) => {
+    // 1. Structural locked templates sit behind user objects
+    structuralBgRef.current.forEach((bgObj) => {
+      if (canvas.contains(bgObj)) {
+        canvas.sendObjectToBack(bgObj);
+      }
+    });
+    // 2. Mockup backdrop (Diary/Carry Bag/Mono Carton Mode A) sits behind structural & user objects
+    if (mockupBackdropRef.current && canvas.contains(mockupBackdropRef.current)) {
+      canvas.sendObjectToBack(mockupBackdropRef.current);
+    }
+    // 3. G6-5 invariant: Shape overlay sits at very bottom behind all layers
+    const shapeOverlay = shapeOverlayRef.current;
+    if (shapeOverlay && canvas.contains(shapeOverlay)) {
+      canvas.sendObjectToBack(shapeOverlay);
+    }
+    // 4. Non-printing Studio overlays sit on top
+    studioOverlaysRef.current.forEach((overlay) => {
+      if (canvas.contains(overlay)) {
+        canvas.bringObjectToFront(overlay);
+      }
+    });
+
+    const userObjects = canvas
+      .getObjects()
+      .filter((obj) => !isNonUserCanvasObject(obj));
+    setObjectCount(userObjects.length);
+  }, []);
+
   function setMockupEditMode(enabled: boolean) {
     isEditingMockupRef.current = enabled;
     setIsEditingMockup(enabled);
@@ -427,18 +772,7 @@ export default function CanvasEditor({
     if (!canvas || !shapeOverlay) return;
 
     if (enabled) {
-      applyTouchControls(shapeOverlay);
-      shapeOverlay.setControlsVisibility({
-        mt: false,
-        mb: false,
-        ml: false,
-        mr: false,
-        mtr: false,
-        tl: true,
-        tr: true,
-        bl: true,
-        br: true,
-      });
+      applyTouchControls(shapeOverlay, true);
       shapeOverlay.set({
         selectable: true,
         evented: true,
@@ -471,30 +805,346 @@ export default function CanvasEditor({
       canvas.discardActiveObject();
     }
     shapeOverlay.setCoords();
-    syncBleedGuideToBounds(canvas);
     clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     syncMockupScaleFromOverlay(shapeOverlay);
     canvas.requestRenderAll();
   }
 
-  function keepBleedGuideOnTop(canvas: Canvas) {
-    const shapeOverlay = shapeOverlayRef.current;
-    if (shapeOverlay) {
-      canvas.sendObjectToBack(shapeOverlay);
-    }
-    const guide = bleedGuideRef.current;
-    if (guide) {
-      canvas.bringObjectToFront(guide);
-    }
-    const userObjects = canvas
-      .getObjects()
-      .filter(
-        (obj) => obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current
+  const rebuildStudioOverlays = useCallback(
+    (canvas: Canvas) => {
+      studioOverlaysRef.current.forEach((old) => {
+        if (canvas.contains(old) && !(old as TaggedFabricObject).isDieCutTrace) {
+          canvas.remove(old);
+        }
+      });
+
+      const existingCutTraces = studioOverlaysRef.current.filter(
+        (o) => (o as TaggedFabricObject).isDieCutTrace && canvas.contains(o)
       );
-    setObjectCount(userObjects.length);
+
+      const overlays = buildMarginAndStructuralOverlays({
+        canvasWidthPx,
+        canvasHeightPx,
+        category: productCategory,
+        geometry: marginGeometry,
+        brochureFold,
+        brochureSide,
+        envelopeSide,
+        calendarLeaf,
+        catalogueIsSpread: Boolean(activePage?.isSpread),
+        dieCutShape,
+        monoCartonMode,
+        variantDimensions,
+      });
+
+      overlays.forEach((overlay) => {
+        overlay.set('visible', showMarginGuidesRef.current);
+        canvas.add(overlay);
+      });
+
+      studioOverlaysRef.current = [...overlays, ...existingCutTraces];
+      keepBleedGuideOnTop(canvas);
+      canvas.requestRenderAll();
+    },
+    [
+      activePage?.isSpread,
+      brochureFold,
+      brochureSide,
+      calendarLeaf,
+      canvasHeightPx,
+      canvasWidthPx,
+      dieCutShape,
+      envelopeSide,
+      keepBleedGuideOnTop,
+      marginGeometry,
+      monoCartonMode,
+      productCategory,
+      variantDimensions,
+    ]
+  );
+
+  const rebuildStructuralAndMockupBackground = useCallback(
+    (canvas: Canvas, leafOverride?: string) => {
+      const effectiveLeaf = leafOverride ?? calendarLeaf;
+      structuralBgRef.current.forEach((old) => {
+        if (canvas.contains(old) && !(old as TaggedFabricObject).isDieCutTrace) {
+          canvas.remove(old);
+        }
+      });
+      const existingCutWhiteBorders = structuralBgRef.current.filter(
+        (o) => (o as TaggedFabricObject).isDieCutTrace && canvas.contains(o)
+      );
+
+      if (mockupBackdropRef.current && canvas.contains(mockupBackdropRef.current)) {
+        canvas.remove(mockupBackdropRef.current);
+      }
+
+      const backdrop = buildMockupBackdropGroup({
+        canvasWidthPx,
+        canvasHeightPx,
+        category: productCategory,
+        diaryColor,
+        envelopeOrBagSide: envelopeSide,
+        monoCartonMode,
+        includeTemplateInExport: includeMockupProofRef.current,
+      });
+      if (backdrop) {
+        canvas.add(backdrop);
+        mockupBackdropRef.current = backdrop;
+      } else {
+        mockupBackdropRef.current = null;
+      }
+
+      const nextBg: TaggedFabricObject[] = [...existingCutWhiteBorders];
+      if (productCategory === 'Notepad' && billBookGridEnabled) {
+        nextBg.push(buildBillBookTableGroup(marginGeometry.safeBoxPx));
+      } else if (
+        productCategory === 'Table Calendar' ||
+        productCategory === 'Wall Calendar'
+      ) {
+        const calGroup = buildCalendarStructuralGroup({
+          category: productCategory,
+          safeBox: marginGeometry.safeBoxPx,
+          trimBox: marginGeometry.trimBoxPx,
+          calendarLeaf: effectiveLeaf,
+        });
+        if (calGroup) nextBg.push(calGroup);
+      }
+
+      nextBg.forEach((item) => {
+        if (!canvas.contains(item)) canvas.add(item);
+      });
+      structuralBgRef.current = nextBg;
+      keepBleedGuideOnTop(canvas);
+      canvas.requestRenderAll();
+    },
+    [
+      billBookGridEnabled,
+      calendarLeaf,
+      canvasHeightPx,
+      canvasWidthPx,
+      diaryColor,
+      envelopeSide,
+      keepBleedGuideOnTop,
+      marginGeometry.safeBoxPx,
+      marginGeometry.trimBoxPx,
+      monoCartonMode,
+      productCategory,
+    ]
+  );
+
+  function addStarterObjectsForPage(
+    canvas: Canvas,
+    pageSlot: StudioPageSlot | undefined
+  ) {
+    isInitializingRef.current = true;
+    try {
+      const geom = marginGeometryRef.current;
+      if (productCategory === 'Notepad') {
+        const texts = createBillBookStarterTexts(geom.safeBoxPx);
+        texts.forEach((t) => applyTouchControls(t));
+        starterObjectsRef.current = texts;
+        canvas.add(...texts);
+        return;
+      }
+
+      if (
+        productCategory === 'Table Calendar' ||
+        productCategory === 'Wall Calendar'
+      ) {
+        const leaf = pageSlot?.calendarLeaf ?? calendarLeaf;
+        const texts = createCalendarStarterTexts({
+          category: productCategory,
+          safeBox: geom.safeBoxPx,
+          trimBox: geom.trimBoxPx,
+          calendarLeaf: leaf,
+          productName,
+        });
+        texts.forEach((t) => applyTouchControls(t));
+        starterObjectsRef.current = texts;
+        canvas.add(...texts);
+        return;
+      }
+
+      const bounds = getPrintableBounds(canvas);
+      const isMockup = isMockupStudioCategory(productCategory, monoCartonMode);
+      const titleText =
+        pageSlot && pageSlot.id !== 'main' && pageSlot.id !== 'front' && pageSlot.id !== 'outside' && pageSlot.id !== 'front-cover' && pageSlot.id !== 'cover'
+          ? `${productName} (${pageSlot.label})`
+          : productName;
+
+      const starterTitle = new IText(titleText, {
+        left: bounds.left + bounds.width / 2,
+        top: bounds.top + bounds.height * 0.42,
+        originX: 'center',
+        originY: 'center',
+        fontFamily: 'Inter',
+        fontSize: Math.max(16, Math.round(bounds.height * (isMockup ? 0.11 : 0.085))),
+        fontWeight: 'bold',
+        fill: isDiary ? '#FFFFFF' : '#0f172a',
+      });
+      applyTouchControls(starterTitle, isCarryBag);
+      fitObjectInsideBounds(starterTitle, bounds, 0.85, 0.35, 0.42);
+
+      const starterSubtitle = new IText(
+        isMockup
+          ? 'Edit imprint text or upload logo'
+          : 'Double-click to edit or add your logo',
+        {
+          left: bounds.left + bounds.width / 2,
+          top: bounds.top + bounds.height * 0.58,
+          originX: 'center',
+          originY: 'center',
+          fontFamily: 'Inter',
+          fontSize: Math.max(12, Math.round(bounds.height * (isMockup ? 0.065 : 0.048))),
+          fill: isDiary ? '#E2E8F0' : '#475569',
+        }
+      ) as IText & TaggedFabricObject;
+      starterSubtitle.isStarterSubtitle = true;
+      applyTouchControls(starterSubtitle, isCarryBag);
+      fitObjectInsideBounds(starterSubtitle, bounds, 0.85, 0.25, 0.58);
+
+      starterObjectsRef.current = [starterTitle, starterSubtitle];
+      canvas.add(starterTitle, starterSubtitle);
+    } finally {
+      isInitializingRef.current = false;
+    }
   }
 
+  function serializeUserObjectsToJson(canvas: Canvas): Record<string, unknown> {
+    const serialized = canvas.toDatalessObject(SERIALIZE_EXTRA_PROPS) as {
+      objects?: Array<{
+        excludeFromExport?: boolean;
+        isShapeOverlay?: boolean;
+        isStudioOverlay?: boolean;
+        isStructuralBackground?: boolean;
+        isMockupBackdrop?: boolean;
+      }>;
+      [key: string]: unknown;
+    };
+
+    return {
+      ...serialized,
+      objects: Array.isArray(serialized.objects)
+        ? serialized.objects.filter(
+            (obj) =>
+              !obj.excludeFromExport &&
+              !obj.isShapeOverlay &&
+              !obj.isStudioOverlay &&
+              !obj.isStructuralBackground &&
+              !obj.isMockupBackdrop
+          )
+        : [],
+    };
+  }
+
+  function capturePageThumbnail(canvas: Canvas): string {
+    const prevVisibilities = studioOverlaysRef.current.map((o) => o.visible);
+    studioOverlaysRef.current.forEach((o) => o.set('visible', false));
+    canvas.renderAll();
+    const url = canvas.toDataURL({ format: 'png', multiplier: 0.16 });
+    studioOverlaysRef.current.forEach((o, i) =>
+      o.set('visible', prevVisibilities[i] ?? showMarginGuidesRef.current)
+    );
+    canvas.renderAll();
+    return url;
+  }
+
+  async function loadPageOntoCanvas(
+    canvas: Canvas,
+    pageSlot: StudioPageSlot
+  ): Promise<void> {
+    isInitializingRef.current = true;
+    try {
+      canvas.discardActiveObject();
+      // Remove current user objects
+      const toRemove = canvas
+        .getObjects()
+        .filter((obj) => !isNonUserCanvasObject(obj));
+      toRemove.forEach((obj) => canvas.remove(obj));
+
+      if (
+        pageSlot.fabricJson &&
+        Array.isArray((pageSlot.fabricJson as { objects?: unknown[] }).objects)
+      ) {
+        const tempCanvas = new Canvas(document.createElement('canvas'), {
+          width: canvasWidthPx,
+          height: canvasHeightPx,
+        });
+        try {
+          await tempCanvas.loadFromJSON(pageSlot.fabricJson);
+          const loaded = tempCanvas.getObjects();
+          for (const obj of loaded) {
+            tempCanvas.remove(obj);
+            if (!(obj as TaggedFabricObject).isButterPaperTileGroup) {
+              applyTouchControls(obj, isCarryBag);
+            } else {
+              obj.set({ selectable: false, evented: false });
+            }
+            canvas.add(obj);
+          }
+          if (typeof pageSlot.fabricJson.background === 'string') {
+            canvas.backgroundColor = pageSlot.fabricJson.background;
+            setBgColor(pageSlot.fabricJson.background);
+          }
+        } finally {
+          tempCanvas.dispose();
+        }
+      } else {
+        addStarterObjectsForPage(canvas, pageSlot);
+      }
+    } finally {
+      isInitializingRef.current = false;
+    }
+
+    const leafName = pageSlot.calendarLeaf ?? calendarLeaf;
+    rebuildStructuralAndMockupBackground(canvas, leafName);
+    rebuildStudioOverlays(canvas);
+    clampAllUserObjectsToBounds(canvas);
+    keepBleedGuideOnTop(canvas);
+    canvas.renderAll();
+  }
+
+  async function handleSelectPage(nextPageId: string) {
+    if (nextPageId === activePageIdRef.current) return;
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    if (isEditingMockupRef.current) setMockupEditMode(false);
+
+    const currentId = activePageIdRef.current;
+    const currentJson = serializeUserObjectsToJson(canvas);
+    const thumb = capturePageThumbnail(canvas);
+
+    const nextPages = pagesRef.current.map((p) =>
+      p.id === currentId
+        ? { ...p, fabricJson: currentJson, thumbnailDataUrl: thumb }
+        : p
+    );
+    pagesRef.current = nextPages;
+    setPages(nextPages);
+
+    const targetPage = nextPages.find((p) => p.id === nextPageId);
+    if (!targetPage) return;
+
+    activePageIdRef.current = nextPageId;
+    setActivePageId(nextPageId);
+
+    // Synchronize category side/leaf state
+    if (isEnvelope || isCarryBag) {
+      onEnvelopeSideChange?.(nextPageId === 'back' ? 'back' : 'front');
+    }
+    if (isBrochure) {
+      onBrochureSideChange?.(nextPageId === 'inside' ? 'inside' : 'outside');
+    }
+    if (isCalendar && targetPage.calendarLeaf) {
+      setCalendarLeaf(targetPage.calendarLeaf);
+    }
+
+    await loadPageOntoCanvas(canvas, targetPage);
+  }
+
+  // Initialize Canvas once per product geometry/template
   useEffect(() => {
     const el = canvasElRef.current;
     const wrapper = wrapperRef.current;
@@ -510,23 +1160,11 @@ export default function CanvasEditor({
     });
 
     fabricRef.current = canvas;
-
-    const bleedGuide = new Rect({
-      left: bleedInset,
-      top: bleedInset,
-      width: Math.max(20, canvasWidthPx - bleedInset * 2),
-      height: Math.max(20, canvasHeightPx - bleedInset * 2),
-      fill: 'transparent',
-      stroke: '#ef4444',
-      strokeWidth: 2,
-      strokeDashArray: [10, 6],
-      selectable: false,
-      evented: false,
-      hoverCursor: 'default',
-      excludeFromExport: true,
-    });
-    bleedGuideRef.current = bleedGuide;
-    canvas.add(bleedGuide);
+    studioOverlaysRef.current = [];
+    structuralBgRef.current = [];
+    mockupBackdropRef.current = null;
+    butterSourceObjRef.current = null;
+    uploadedPngForCutlineRef.current = null;
 
     let isCancelled = false;
     isEditingMockupRef.current = false;
@@ -580,7 +1218,9 @@ export default function CanvasEditor({
           lockUniScaling: true,
           lockScalingFlip: true,
           hoverCursor: 'default',
-          excludeFromExport: !showShapeGuideRef.current,
+          excludeFromExport: !(
+            include_template_in_export ?? showShapeGuideRef.current
+          ),
           visible: showShapeGuideRef.current,
         });
         shapeImg.isShapeOverlay = true;
@@ -589,7 +1229,6 @@ export default function CanvasEditor({
         setShapeLoaded(true);
         canvas.add(shapeImg);
         shapeImg.setCoords();
-        syncBleedGuideToBounds(canvas);
 
         const bounds = getPrintableBounds(canvas);
         if (!hasUserEditedRef.current && starterObjectsRef.current.length === 2) {
@@ -609,73 +1248,60 @@ export default function CanvasEditor({
       }
     };
 
-    const addDefaultStarterText = () => {
-      const bounds = getPrintableBounds(canvas);
-      const starterTitle = new IText(productName, {
-        left: bounds.left + bounds.width / 2,
-        top: bounds.top + bounds.height * 0.42,
-        originX: 'center',
-        originY: 'center',
-        fontFamily: 'Inter',
-        fontSize: Math.max(24, Math.round(bounds.height * 0.085)),
-        fontWeight: 'bold',
-        fill: '#0f172a',
-      });
-      applyTouchControls(starterTitle);
-      fitObjectInsideBounds(starterTitle, bounds, 0.8, 0.35, 0.42);
-
-      const starterSubtitle = new IText(
-        'Double-click to edit or add your logo',
-        {
-          left: bounds.left + bounds.width / 2,
-          top: bounds.top + bounds.height * 0.58,
-          originX: 'center',
-          originY: 'center',
-          fontFamily: 'Inter',
-          fontSize: Math.max(16, Math.round(bounds.height * 0.048)),
-          fill: '#475569',
-        }
-      );
-      applyTouchControls(starterSubtitle);
-      fitObjectInsideBounds(starterSubtitle, bounds, 0.8, 0.25, 0.58);
-
-      starterObjectsRef.current = [starterTitle, starterSubtitle];
-      canvas.add(starterTitle, starterSubtitle);
+    const initializeGuidesAndBackground = () => {
+      rebuildStructuralAndMockupBackground(canvas);
+      rebuildStudioOverlays(canvas);
     };
 
-    if (
-      initialCanvasJson &&
+    const activeSlot =
+      pagesRef.current.find((p) => p.id === activePageIdRef.current) ??
+      pagesRef.current[0];
+
+    const jsonToLoad =
+      activeSlot?.fabricJson ??
+      (initialCanvasJson &&
       Array.isArray((initialCanvasJson as { objects?: unknown[] }).objects)
-    ) {
+        ? initialCanvasJson
+        : null);
+
+    if (jsonToLoad && Array.isArray((jsonToLoad as { objects?: unknown[] }).objects)) {
+      isInitializingRef.current = true;
       canvas
-        .loadFromJSON(initialCanvasJson)
+        .loadFromJSON(jsonToLoad)
         .then(() => {
           if (isCancelled) return;
           canvas.getObjects().forEach((obj) => {
-            if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
-              applyTouchControls(obj);
+            if (!isNonUserCanvasObject(obj)) {
+              if (!(obj as TaggedFabricObject).isButterPaperTileGroup) {
+                applyTouchControls(obj, isCarryBag);
+              } else {
+                obj.set({ selectable: false, evented: false });
+              }
+              if (obj.type === 'image') {
+                uploadedPngForCutlineRef.current = obj as FabricImage;
+                setHasUploadedPngForCutline(true);
+              }
             }
           });
-          if (!canvas.contains(bleedGuide)) {
-            canvas.add(bleedGuide);
-          }
           if (typeof canvas.backgroundColor === 'string') {
             setBgColor(canvas.backgroundColor);
           }
-          keepBleedGuideOnTop(canvas);
+          isInitializingRef.current = false;
+          initializeGuidesAndBackground();
           canvas.renderAll();
           loadShapeOverlay();
         })
         .catch(() => {
           if (isCancelled) return;
-          addDefaultStarterText();
-          keepBleedGuideOnTop(canvas);
+          isInitializingRef.current = false;
+          addStarterObjectsForPage(canvas, activeSlot);
+          initializeGuidesAndBackground();
           canvas.renderAll();
           loadShapeOverlay();
         });
     } else {
-      addDefaultStarterText();
-      keepBleedGuideOnTop(canvas);
+      addStarterObjectsForPage(canvas, activeSlot);
+      initializeGuidesAndBackground();
       canvas.renderAll();
       loadShapeOverlay();
     }
@@ -710,19 +1336,19 @@ export default function CanvasEditor({
     };
     const handleObjectMoving = (e: { target?: FabricObject }) => {
       const target = e.target;
-      if (!target || target === bleedGuideRef.current) return;
+      if (!target) return;
       if (target === shapeOverlayRef.current) {
-        syncBleedGuideToBounds(canvas);
         clampAllUserObjectsToBounds(canvas);
         keepBleedGuideOnTop(canvas);
         return;
       }
+      if (isNonUserCanvasObject(target)) return;
       hasUserEditedRef.current = true;
-      clampObjectToBounds(target, getPrintableBounds(canvas));
+      clampObjectToBounds(target, getInteractiveClampBounds(canvas));
     };
     const handleObjectScaling = (e: { target?: FabricObject }) => {
       const target = e.target;
-      if (!target || target === bleedGuideRef.current) return;
+      if (!target) return;
       if (target === shapeOverlayRef.current) {
         const baseScale = shapeBaseScaleRef.current || 1;
         const avgScale =
@@ -744,40 +1370,35 @@ export default function CanvasEditor({
         setMockupScalePct(pct);
         mockupScalePctRef.current = pct;
 
-        syncBleedGuideToBounds(canvas);
         clampAllUserObjectsToBounds(canvas);
         keepBleedGuideOnTop(canvas);
         return;
       }
+      if (isNonUserCanvasObject(target)) return;
       hasUserEditedRef.current = true;
-      clampObjectToBounds(target, getPrintableBounds(canvas));
+      clampObjectToBounds(target, getInteractiveClampBounds(canvas));
       syncSelectionState(canvas);
     };
     const handleTextChanged = () => {
       hasUserEditedRef.current = true;
       const active = canvas.getActiveObject();
-      if (
-        active &&
-        active !== bleedGuideRef.current &&
-        active !== shapeOverlayRef.current
-      ) {
-        clampObjectToBounds(active, getPrintableBounds(canvas));
+      if (active && !isNonUserCanvasObject(active)) {
+        if ((active as TaggedFabricObject).isStarterSubtitle) {
+          (active as TaggedFabricObject).isStarterSubtitle = false;
+        }
+        clampObjectToBounds(active, getInteractiveClampBounds(canvas));
       }
       syncSelectionState(canvas);
     };
     const handleModified = (e?: { target?: FabricObject }) => {
-      if (
-        e?.target &&
-        e.target !== bleedGuideRef.current &&
-        e.target !== shapeOverlayRef.current
-      ) {
+      if (isInitializingRef.current) return;
+      if (e?.target && !isNonUserCanvasObject(e.target)) {
         hasUserEditedRef.current = true;
-        clampObjectToBounds(e.target, getPrintableBounds(canvas));
+        clampObjectToBounds(e.target, getInteractiveClampBounds(canvas));
       }
       syncSelectionState(canvas);
       if (isEditingMockupRef.current && shapeOverlayRef.current) {
         syncMockupScaleFromOverlay(shapeOverlayRef.current);
-        syncBleedGuideToBounds(canvas);
         clampAllUserObjectsToBounds(canvas);
       }
       keepBleedGuideOnTop(canvas);
@@ -807,12 +1428,7 @@ export default function CanvasEditor({
       }
 
       const active = canvas.getActiveObject();
-      if (
-        !active ||
-        active === bleedGuideRef.current ||
-        active === shapeOverlayRef.current
-      )
-        return;
+      if (!active || isNonUserCanvasObject(active)) return;
       if (isTextObject(active) && active.isEditing) return;
 
       e.preventDefault();
@@ -829,20 +1445,182 @@ export default function CanvasEditor({
       resizeObserver.disconnect();
       canvas.dispose();
       fabricRef.current = null;
-      bleedGuideRef.current = null;
+      studioOverlaysRef.current = [];
+      structuralBgRef.current = [];
+      mockupBackdropRef.current = null;
       shapeOverlayRef.current = null;
+      butterSourceObjRef.current = null;
+      uploadedPngForCutlineRef.current = null;
       isEditingMockupRef.current = false;
       setIsEditingMockup(false);
       setShapeLoaded(false);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    bleedInset,
     canvasHeightPx,
     canvasWidthPx,
     initialCanvasJson,
+    productCategory,
     productName,
     templatePngUrl,
   ]);
+
+  // Synchronize studio overlays when fold/side/shape/monoCartonMode/leaf change
+  useEffect(() => {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    rebuildStudioOverlays(canvas);
+  }, [rebuildStudioOverlays]);
+
+  // Synchronize structural background, mockup backdrop, and Wall Calendar starter subtitle
+  useEffect(() => {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    rebuildStructuralAndMockupBackground(canvas);
+
+    if (productCategory === 'Table Calendar' || productCategory === 'Wall Calendar') {
+      // Fix: dynamically update starter subtitle text to match the newly selected calendar leaf
+      let updatedAny = false;
+      canvas.getObjects().forEach((obj) => {
+        const tagged = obj as TaggedFabricObject;
+        if (
+          isTextObject(obj) &&
+          (tagged.isStarterSubtitle ||
+            /^Upload photo or logo for /i.test(obj.text ?? ''))
+        ) {
+          obj.set(
+            'text',
+            calendarLeaf === 'Cover'
+              ? 'Double-click to customize 2027 cover or upload logo'
+              : `Upload photo or logo for ${calendarLeaf}`
+          );
+          obj.setCoords();
+          updatedAny = true;
+        }
+      });
+      if (updatedAny) {
+        keepBleedGuideOnTop(canvas);
+        canvas.requestRenderAll();
+      }
+    }
+  }, [
+    billBookGridEnabled,
+    calendarLeaf,
+    diaryColor,
+    envelopeSide,
+    keepBleedGuideOnTop,
+    monoCartonMode,
+    productCategory,
+    rebuildStructuralAndMockupBackground,
+  ]);
+
+  // Synchronize Carry Bag optional Back page & Catalogue page count changes
+  useEffect(() => {
+    if (isCarryBag) {
+      setPages((prev) => {
+        const hasBack = prev.some((p) => p.id === 'back');
+        if (carryBagBackEnabled && !hasBack) {
+          return [
+            ...prev,
+            {
+              id: 'back',
+              label: 'Back (+₹50/10)',
+              shortLabel: 'Back',
+              kind: 'back',
+              fabricJson: null,
+            },
+          ];
+        }
+        if (!carryBagBackEnabled && hasBack) {
+          const filtered = prev.filter((p) => p.id !== 'back');
+          if (activePageIdRef.current === 'back' && filtered[0]) {
+            setActivePageId(filtered[0].id);
+            activePageIdRef.current = filtered[0].id;
+            onEnvelopeSideChange?.('front');
+          }
+          return filtered;
+        }
+        return prev;
+      });
+    }
+  }, [carryBagBackEnabled, isCarryBag, onEnvelopeSideChange]);
+
+  function handleCataloguePageCountChange(nextCount: number) {
+    setCataloguePageCount(nextCount);
+    const nextSlots = createInitialStudioPages({
+      category: productCategory,
+      cataloguePageCount: nextCount,
+    });
+    const merged = nextSlots.map((slot) => {
+      const existing = pagesRef.current.find((p) => p.id === slot.id);
+      return existing ? { ...slot, fabricJson: existing.fabricJson } : slot;
+    });
+    setPages(merged);
+    if (!merged.some((p) => p.id === activePageIdRef.current) && merged[0]) {
+      void handleSelectPage(merged[0].id);
+    }
+  }
+
+  function handleToggleIncludeMockupProof() {
+    const next = !includeMockupProof;
+    setIncludeMockupProof(next);
+    includeMockupProofRef.current = next;
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    if (mockupBackdropRef.current) {
+      mockupBackdropRef.current.set({
+        excludeFromExport: !next,
+        visible: true,
+      });
+      canvas.requestRenderAll();
+    }
+  }
+
+  function applyCutlinePreview(
+    threshold = cutlineThreshold,
+    borderMm = cutlineBorderMm,
+    color = cutlineColor
+  ) {
+    const canvas = fabricRef.current;
+    const imgObj = uploadedPngForCutlineRef.current;
+    if (!canvas || !imgObj) return;
+
+    // Remove previous cutline traces
+    studioOverlaysRef.current = studioOverlaysRef.current.filter((o) => {
+      if ((o as TaggedFabricObject).isDieCutTrace) {
+        if (canvas.contains(o)) canvas.remove(o);
+        return false;
+      }
+      return true;
+    });
+    structuralBgRef.current = structuralBgRef.current.filter((o) => {
+      if ((o as TaggedFabricObject).isDieCutTrace) {
+        if (canvas.contains(o)) canvas.remove(o);
+        return false;
+      }
+      return true;
+    });
+
+    const { cutlinePath, whiteBorderPath } = traceAlphaContourCutline({
+      sourceImage: imgObj,
+      alphaThreshold: threshold,
+      borderMm,
+      pxPerMm: marginGeometryRef.current.pxPerMmX,
+      strokeColor: color,
+    });
+
+    if (whiteBorderPath) {
+      canvas.add(whiteBorderPath);
+      structuralBgRef.current.push(whiteBorderPath);
+    }
+    if (cutlinePath) {
+      canvas.add(cutlinePath);
+      studioOverlaysRef.current.push(cutlinePath);
+    }
+
+    keepBleedGuideOnTop(canvas);
+    canvas.requestRenderAll();
+  }
 
   function handleAddText() {
     const canvas = fabricRef.current;
@@ -859,17 +1637,63 @@ export default function CanvasEditor({
       originX: 'center',
       originY: 'center',
       fontFamily,
-      fontSize,
+      fontSize: Math.min(fontSize, Math.max(16, Math.round(bounds.height * 0.25))),
       fontWeight: isBold ? 'bold' : 'normal',
       fontStyle: isItalic ? 'italic' : 'normal',
-      fill: fillColor,
+      fill: isDiary && fillColor === '#0f172a' ? '#FFFFFF' : fillColor,
     });
-    applyTouchControls(text);
-    fitObjectInsideBounds(text, bounds, 0.8, 0.8, 0.5);
+    applyTouchControls(text, isCarryBag);
+    fitObjectInsideBounds(text, bounds, 0.85, 0.8, 0.5);
 
     canvas.add(text);
     canvas.bringObjectToFront(text);
     canvas.setActiveObject(text);
+    keepBleedGuideOnTop(canvas);
+    canvas.requestRenderAll();
+    syncSelectionState(canvas);
+    setConfirmedUrl(null);
+  }
+
+  function handleAddQuickGraphic(shapeKind: 'circle' | 'rect' | 'star') {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    hasUserEditedRef.current = true;
+    const bounds = getPrintableBounds(canvas);
+    const size = Math.max(28, Math.round(Math.min(bounds.width, bounds.height) * 0.35));
+    const graphicColor =
+      isDiary && fillColor === '#0f172a' ? '#FBBF24' : fillColor;
+
+    let obj: FabricObject;
+    if (shapeKind === 'circle') {
+      obj = new FabricCircle({
+        radius: size / 2,
+        fill: graphicColor,
+      });
+    } else if (shapeKind === 'rect') {
+      obj = new Rect({
+        width: size,
+        height: Math.round(size * 0.72),
+        rx: 8,
+        ry: 8,
+        fill: graphicColor,
+      });
+    } else {
+      const rOuter = size / 2;
+      const rInner = rOuter * 0.42;
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? rOuter : rInner;
+        const a = (Math.PI / 5) * i - Math.PI / 2;
+        pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      obj = new Polygon(pts, { fill: graphicColor });
+    }
+
+    applyTouchControls(obj, isCarryBag);
+    fitObjectInsideBounds(obj, bounds, 0.55, 0.55, 0.5);
+    canvas.add(obj);
+    canvas.bringObjectToFront(obj);
+    canvas.setActiveObject(obj);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
     syncSelectionState(canvas);
@@ -883,8 +1707,9 @@ export default function CanvasEditor({
     const active = canvas.getActiveObject();
     if (isTextObject(active)) {
       hasUserEditedRef.current = true;
+      (active as TaggedFabricObject).isStarterSubtitle = false;
       active.set('text', value);
-      clampObjectToBounds(active, getPrintableBounds(canvas));
+      clampObjectToBounds(active, getInteractiveClampBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -898,7 +1723,7 @@ export default function CanvasEditor({
     if (isTextObject(active)) {
       hasUserEditedRef.current = true;
       active.set('fontFamily', nextFont);
-      clampObjectToBounds(active, getPrintableBounds(canvas));
+      clampObjectToBounds(active, getInteractiveClampBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -913,7 +1738,7 @@ export default function CanvasEditor({
     if (isTextObject(active)) {
       hasUserEditedRef.current = true;
       active.set('fontSize', clamped);
-      clampObjectToBounds(active, getPrintableBounds(canvas));
+      clampObjectToBounds(active, getInteractiveClampBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -928,7 +1753,7 @@ export default function CanvasEditor({
     if (isTextObject(active)) {
       hasUserEditedRef.current = true;
       active.set('fontWeight', next ? 'bold' : 'normal');
-      clampObjectToBounds(active, getPrintableBounds(canvas));
+      clampObjectToBounds(active, getInteractiveClampBounds(canvas));
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
@@ -952,11 +1777,7 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
-    if (
-      active &&
-      active !== bleedGuideRef.current &&
-      active !== shapeOverlayRef.current
-    ) {
+    if (active && !isNonUserCanvasObject(active)) {
       active.set('fill', nextColor);
       canvas.requestRenderAll();
       setConfirmedUrl(null);
@@ -1035,12 +1856,32 @@ export default function CanvasEditor({
         scaleX: initialScale,
         scaleY: initialScale,
       });
-      applyTouchControls(img);
+      applyTouchControls(img, isCarryBag);
       fitObjectInsideBounds(img, bounds, 0.8, 0.8, 0.5);
 
       canvas.add(img);
       canvas.bringObjectToFront(img);
       canvas.setActiveObject(img);
+
+      uploadedPngForCutlineRef.current = img;
+      setHasUploadedPngForCutline(true);
+      if (showCutlineTab && (cutlineTabOpen || dieCutShape === 'custom')) {
+        applyCutlinePreview();
+      }
+
+      if (isButterPaper) {
+        butterSourceObjRef.current = img;
+        if (tileMode !== 'single') {
+          applyButterPaperTilePattern(
+            tileMode,
+            tileScalePct,
+            tileSpacingPx,
+            tileRotationDeg,
+            img
+          );
+        }
+      }
+
       keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
       syncSelectionState(canvas);
@@ -1063,7 +1904,11 @@ export default function CanvasEditor({
     if (activeObjects.length === 0) return;
 
     activeObjects.forEach((obj) => {
-      if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
+      if (!isNonUserCanvasObject(obj)) {
+        if (obj === uploadedPngForCutlineRef.current) {
+          uploadedPngForCutlineRef.current = null;
+          setHasUploadedPngForCutline(false);
+        }
         canvas.remove(obj);
       }
     });
@@ -1077,12 +1922,7 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
-    if (
-      !active ||
-      active === bleedGuideRef.current ||
-      active === shapeOverlayRef.current
-    )
-      return;
+    if (!active || isNonUserCanvasObject(active)) return;
     canvas.bringObjectForward(active);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
@@ -1092,18 +1932,21 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
-    if (
-      !active ||
-      active === bleedGuideRef.current ||
-      active === shapeOverlayRef.current
-    )
-      return;
+    if (!active || isNonUserCanvasObject(active)) return;
     const objects = canvas.getObjects();
     const activeIdx = objects.indexOf(active);
-    const shapeIdx = shapeOverlayRef.current
+    let maxLockedBgIdx = shapeOverlayRef.current
       ? objects.indexOf(shapeOverlayRef.current)
       : -1;
-    if (shapeIdx !== -1 && activeIdx <= shapeIdx + 1) {
+    if (mockupBackdropRef.current) {
+      const mIdx = objects.indexOf(mockupBackdropRef.current);
+      if (mIdx > maxLockedBgIdx) maxLockedBgIdx = mIdx;
+    }
+    structuralBgRef.current.forEach((bgObj) => {
+      const idx = objects.indexOf(bgObj);
+      if (idx > maxLockedBgIdx) maxLockedBgIdx = idx;
+    });
+    if (maxLockedBgIdx !== -1 && activeIdx <= maxLockedBgIdx + 1) {
       return;
     }
     canvas.sendObjectBackwards(active);
@@ -1116,10 +1959,14 @@ export default function CanvasEditor({
     if (!canvas) return;
     const objects = [...canvas.getObjects()];
     objects.forEach((obj) => {
-      if (obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current) {
+      if (!isNonUserCanvasObject(obj)) {
         canvas.remove(obj);
       }
     });
+    butterSourceObjRef.current = null;
+    uploadedPngForCutlineRef.current = null;
+    setHasUploadedPngForCutline(false);
+    setTileMode('single');
     canvas.discardActiveObject();
     canvas.backgroundColor = '#ffffff';
     setBgColor('#ffffff');
@@ -1140,15 +1987,27 @@ export default function CanvasEditor({
     if (canvas && shapeOverlay) {
       shapeOverlay.set({
         visible: next,
-        excludeFromExport: !next,
+        excludeFromExport: !(include_template_in_export ?? next),
       });
-      syncBleedGuideToBounds(canvas);
       if (next) {
         clampAllUserObjectsToBounds(canvas);
       }
       keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
     }
+  }
+
+  function handleToggleMarginGuides() {
+    const next = !showMarginGuides;
+    setShowMarginGuides(next);
+    showMarginGuidesRef.current = next;
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    studioOverlaysRef.current.forEach((overlay) => {
+      overlay.set('visible', next);
+    });
+    keepBleedGuideOnTop(canvas);
+    canvas.requestRenderAll();
   }
 
   function handleMockupScaleChange(nextPct: number, recenter = false) {
@@ -1171,15 +2030,139 @@ export default function CanvasEditor({
       scaleY: nextScale,
     });
     shapeOverlay.setCoords();
-    syncBleedGuideToBounds(canvas);
     clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
   }
 
+  function applyButterPaperTilePattern(
+    mode: 'single' | 'grid' | 'diagonal',
+    scalePct: number,
+    spacingPx: number,
+    rotationDeg: number,
+    explicitSource?: FabricObject
+  ) {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+
+    const fallbackSource =
+      explicitSource ??
+      butterSourceObjRef.current ??
+      canvas
+        .getObjects()
+        .find(
+          (o) =>
+            !isNonUserCanvasObject(o) &&
+            !(o as TaggedFabricObject).isButterPaperTileGroup
+        ) ??
+      null;
+
+    if (!fallbackSource) {
+      setErrorMsg(
+        'Upload a logo or add text on the canvas first before generating a repeat pattern.'
+      );
+      return;
+    }
+
+    setErrorMsg(null);
+    butterSourceObjRef.current = fallbackSource;
+
+    canvas
+      .getObjects()
+      .filter((o) => (o as TaggedFabricObject).isButterPaperTileGroup)
+      .forEach((oldGroup) => canvas.remove(oldGroup));
+
+    if (mode === 'single') {
+      const baseSize = Math.min(canvasWidthPx, canvasHeightPx) * 0.35;
+      const naturalW = Math.max(1, fallbackSource.width || 120);
+      const targetScale = (baseSize * (scalePct / 100)) / naturalW;
+      fallbackSource.set({
+        left: canvasWidthPx / 2,
+        top: canvasHeightPx / 2,
+        originX: 'center',
+        originY: 'center',
+        scaleX: targetScale,
+        scaleY: targetScale,
+        angle: rotationDeg,
+        visible: true,
+        selectable: true,
+        evented: true,
+      });
+      applyTouchControls(fallbackSource);
+      if (!canvas.contains(fallbackSource)) {
+        canvas.add(fallbackSource);
+      }
+      fallbackSource.setCoords();
+      canvas.setActiveObject(fallbackSource);
+      keepBleedGuideOnTop(canvas);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+      return;
+    }
+
+    if (canvas.contains(fallbackSource)) {
+      canvas.remove(fallbackSource);
+    }
+    canvas.discardActiveObject();
+
+    const prevAngle = fallbackSource.angle ?? 0;
+    const prevScaleX = fallbackSource.scaleX ?? 1;
+    const prevScaleY = fallbackSource.scaleY ?? 1;
+    fallbackSource.set({ angle: 0, scaleX: 1, scaleY: 1 });
+    fallbackSource.setCoords();
+    const tileCanvasEl = fallbackSource.toCanvasElement({ multiplier: 3 });
+    fallbackSource.set({ angle: prevAngle, scaleX: prevScaleX, scaleY: prevScaleY });
+    fallbackSource.setCoords();
+
+    const baseTileW = Math.min(canvasWidthPx, canvasHeightPx) * 0.22;
+    const aspect = tileCanvasEl.height / Math.max(1, tileCanvasEl.width);
+    const tileW = Math.max(18, baseTileW * (scalePct / 100));
+    const tileH = Math.max(18, tileW * aspect);
+    const stepX = Math.max(24, tileW + spacingPx);
+    const stepY = Math.max(24, tileH + spacingPx);
+
+    const cols = Math.ceil(canvasWidthPx / stepX) + 2;
+    const rows = Math.ceil(canvasHeightPx / stepY) + 2;
+    const tiles: FabricImage[] = [];
+
+    for (let r = -1; r < rows; r++) {
+      const rowOffset =
+        mode === 'diagonal' && Math.abs(r) % 2 === 1 ? stepX / 2 : 0;
+      for (let c = -1; c < cols; c++) {
+        const cx = c * stepX + rowOffset + stepX / 2;
+        const cy = r * stepY + stepY / 2;
+        const tileImg = new FabricImage(tileCanvasEl, {
+          left: cx,
+          top: cy,
+          originX: 'center',
+          originY: 'center',
+          scaleX: tileW / Math.max(1, tileCanvasEl.width),
+          scaleY: tileH / Math.max(1, tileCanvasEl.height),
+          angle: rotationDeg,
+        });
+        tiles.push(tileImg);
+      }
+    }
+
+    const tileGroup = new Group(tiles, {
+      selectable: false,
+      evented: false,
+      hasControls: false,
+      hasBorders: false,
+      hoverCursor: 'default',
+      excludeFromExport: false,
+    }) as TaggedFabricObject;
+    tileGroup.isButterPaperTileGroup = true;
+
+    hasUserEditedRef.current = true;
+    canvas.add(tileGroup);
+    keepBleedGuideOnTop(canvas);
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
+  }
+
   async function handleConfirmDesign() {
     const canvas = fabricRef.current;
-    const guide = bleedGuideRef.current;
     const shapeOverlay = shapeOverlayRef.current;
     if (!canvas) return;
     if (isEditingMockupRef.current) {
@@ -1188,9 +2171,7 @@ export default function CanvasEditor({
 
     const userObjects = canvas
       .getObjects()
-      .filter(
-        (obj) => obj !== bleedGuideRef.current && obj !== shapeOverlayRef.current
-      );
+      .filter((obj) => !isNonUserCanvasObject(obj));
     if (userObjects.length === 0) {
       setErrorMsg('Add at least one text element or logo before confirming.');
       return;
@@ -1199,82 +2180,154 @@ export default function CanvasEditor({
     setErrorMsg(null);
     setIsExporting(true);
 
+    // Save current active page before multi-page export
+    const originalActiveId = activePageIdRef.current;
+    const currentJson = serializeUserObjectsToJson(canvas);
+    const currentThumb = capturePageThumbnail(canvas);
+    let workingPages = pagesRef.current.map((p) =>
+      p.id === originalActiveId
+        ? { ...p, fabricJson: currentJson, thumbnailDataUrl: currentThumb }
+        : p
+    );
+    pagesRef.current = workingPages;
+    setPages(workingPages);
+
+    const includeShapeInExport =
+      include_template_in_export ?? showShapeGuideRef.current;
+    const includeMockupInExport =
+      include_template_in_export ?? includeMockupProofRef.current;
+
+    const exportedPages: ExportedPageEntry[] = [];
+
     try {
-      const includeMockupInExport = showShapeGuideRef.current;
       canvas.discardActiveObject();
-      if (guide) {
-        guide.set('visible', false);
-      }
-      if (shapeOverlay) {
-        shapeOverlay.set({
-          excludeFromExport: !includeMockupInExport,
-          visible: includeMockupInExport,
-        });
-        if (includeMockupInExport) {
-          canvas.sendObjectToBack(shapeOverlay);
+
+      for (let i = 0; i < workingPages.length; i++) {
+        const pageSlot = workingPages[i];
+        const progressPrefix =
+          workingPages.length > 1
+            ? `Exporting page ${i + 1} of ${workingPages.length} (${pageSlot.label})...`
+            : 'Exporting 3x PNG & Saving...';
+        setExportProgressText(progressPrefix);
+
+        if (workingPages.length > 1) {
+          await loadPageOntoCanvas(canvas, pageSlot);
         }
+
+        // Hide all non-printing studio overlays
+        studioOverlaysRef.current.forEach((overlay) => {
+          overlay.set('visible', false);
+        });
+
+        // Respect include_template_in_export for both shapeOverlay & mockupBackdrop
+        if (shapeOverlay) {
+          shapeOverlay.set({
+            excludeFromExport: !includeShapeInExport,
+            visible: includeShapeInExport,
+          });
+          if (includeShapeInExport) {
+            canvas.sendObjectToBack(shapeOverlay);
+          }
+        }
+        if (mockupBackdropRef.current) {
+          mockupBackdropRef.current.set({
+            excludeFromExport: !includeMockupInExport,
+            visible: includeMockupInExport,
+          });
+        }
+
+        canvas.requestRenderAll();
+        canvas.renderAll();
+
+        const blob = await canvas.toBlob({
+          format: 'png',
+          multiplier: 3,
+          quality: 1,
+          filter: (obj) => {
+            const tagged = obj as TaggedFabricObject;
+            if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+            if (obj === shapeOverlay && !includeShapeInExport) return false;
+            if (tagged.isMockupBackdrop && !includeMockupInExport) return false;
+            return true;
+          },
+        });
+
+        if (!blob) {
+          throw new Error(`Failed to generate 3x PNG export for ${pageSlot.label}.`);
+        }
+
+        const fileName =
+          workingPages.length > 1
+            ? `${productSlug}-${pageSlot.id}-${Date.now()}.png`
+            : `${productSlug}-studio-${Date.now()}.png`;
+
+        const publicUrl = await uploadBlobWithRetry(
+          {
+            folder: 'studio',
+            productSlug,
+            fileName,
+            blob,
+            contentType: 'image/png',
+          },
+          (retryNum) => {
+            setExportProgressText(
+              `${progressPrefix} (retry ${retryNum}/${MAX_UPLOAD_RETRIES})`
+            );
+          }
+        );
+
+        exportedPages.push({
+          id: pageSlot.id,
+          label: pageSlot.label,
+          url: publicUrl,
+          fileName,
+        });
+
+        workingPages = workingPages.map((p) =>
+          p.id === pageSlot.id ? { ...p, exportedPngUrl: publicUrl } : p
+        );
       }
-      canvas.requestRenderAll();
-      canvas.renderAll();
 
-      const blob = await canvas.toBlob({
-        format: 'png',
-        multiplier: 3,
-        quality: 1,
-        filter: (obj) =>
-          !obj.excludeFromExport &&
-          obj !== guide &&
-          (includeMockupInExport || obj !== shapeOverlay),
-      });
+      setPages(workingPages);
+      pagesRef.current = workingPages;
 
-      if (!blob) {
-        throw new Error('Failed to generate 3x PNG export from canvas.');
-      }
-
-      const fileName = `${productSlug}-studio-${Date.now()}.png`;
-      const publicUrl = await uploadBlobViaSignedUrl({
-        folder: 'studio',
-        productSlug,
-        fileName,
-        blob,
-        contentType: 'image/png',
-      });
-
-      const serialized = canvas.toDatalessObject([
-        'excludeFromExport',
-        'isShapeOverlay',
-      ]) as {
-        objects?: Array<{
-          excludeFromExport?: boolean;
-          isShapeOverlay?: boolean;
-        }>;
-        [key: string]: unknown;
-      };
+      const primaryExport = exportedPages[0];
+      const primaryJson =
+        workingPages[0]?.fabricJson ?? serializeUserObjectsToJson(canvas);
       const cleanCanvasJson: Record<string, unknown> = {
-        ...serialized,
-        objects: Array.isArray(serialized.objects)
-          ? serialized.objects.filter(
-              (obj) => !obj.excludeFromExport && !obj.isShapeOverlay
-            )
-          : [],
+        ...primaryJson,
+        pages: workingPages.map((p) => ({
+          id: p.id,
+          label: p.label,
+          shortLabel: p.shortLabel,
+          kind: p.kind,
+          calendarLeaf: p.calendarLeaf,
+          isSpread: p.isSpread,
+          fabricJson: p.fabricJson,
+          exportedPngUrl: p.exportedPngUrl,
+        })),
+        exported_pages: exportedPages,
+        shape_mask: dieCutShape,
       };
 
       useCartStore.getState().setLatestStudioExport({
         product_slug: productSlug,
-        print_file_url: publicUrl,
-        design_file_name: fileName,
+        print_file_url: primaryExport.url,
+        design_file_name: primaryExport.fileName,
         canvas_json: cleanCanvasJson,
         updated_at: Date.now(),
       });
 
-      setConfirmedUrl(publicUrl);
+      setConfirmedUrl(primaryExport.url);
       onDesignConfirmed({
-        designFileUrl: publicUrl,
-        print_file_url: publicUrl,
-        designFileName: fileName,
-        previewThumbnailUrl: publicUrl,
+        designFileUrl: primaryExport.url,
+        print_file_url: primaryExport.url,
+        designFileName: primaryExport.fileName,
+        previewThumbnailUrl: primaryExport.url,
         canvasJson: cleanCanvasJson,
         canvas_json: cleanCanvasJson,
+        exportedPages,
+        shapeMask: dieCutShape,
       });
     } catch (err) {
       setErrorMsg(
@@ -1283,20 +2336,44 @@ export default function CanvasEditor({
           : 'Failed to export and upload design. Please retry.'
       );
     } finally {
-      if (guide) {
-        guide.set('visible', true);
+      if (workingPages.length > 1) {
+        const restorePage =
+          workingPages.find((p) => p.id === originalActiveId) ?? workingPages[0];
+        if (restorePage) {
+          activePageIdRef.current = restorePage.id;
+          setActivePageId(restorePage.id);
+          await loadPageOntoCanvas(canvas, restorePage);
+        }
       }
+
+      studioOverlaysRef.current.forEach((overlay) => {
+        overlay.set('visible', showMarginGuidesRef.current);
+      });
       if (shapeOverlay) {
         shapeOverlay.set({
           visible: showShapeGuideRef.current,
-          excludeFromExport: !showShapeGuideRef.current,
+          excludeFromExport: !(
+            include_template_in_export ?? showShapeGuideRef.current
+          ),
+        });
+      }
+      if (mockupBackdropRef.current) {
+        mockupBackdropRef.current.set({
+          visible: true,
+          excludeFromExport: !(
+            include_template_in_export ?? includeMockupProofRef.current
+          ),
         });
       }
       keepBleedGuideOnTop(canvas);
       canvas.renderAll();
       setIsExporting(false);
+      setExportProgressText(null);
     }
   }
+
+  const showMinimalDiaryToolbar = isDiary || (isMonoCarton && monoCartonMode === 'mode-a');
+  const previewShapeStyle = getShapePreviewStyle(dieCutShape);
 
   return (
     <div className="w-full max-w-full space-y-4 overflow-x-hidden">
@@ -1308,7 +2385,7 @@ export default function CanvasEditor({
           className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800"
         >
           <Type className="h-3.5 w-3.5" />
-          <span>Add Text</span>
+          <span>{showMinimalDiaryToolbar ? 'Text' : 'Add Text'}</span>
         </button>
 
         <button
@@ -1330,7 +2407,7 @@ export default function CanvasEditor({
           ) : (
             <>
               <ImagePlus className="h-3.5 w-3.5 text-blue-600" />
-              <span>Upload Logo / Pic</span>
+              <span>{showMinimalDiaryToolbar ? 'Uploads' : 'Upload Logo / Pic'}</span>
             </>
           )}
         </button>
@@ -1341,6 +2418,21 @@ export default function CanvasEditor({
           onChange={handleLogoUpload}
           className="hidden"
         />
+
+        {showMinimalDiaryToolbar && (
+          <button
+            type="button"
+            onClick={() => setDiaryGraphicsOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              diaryGraphicsOpen
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            <Shapes className="h-3.5 w-3.5 text-blue-600" />
+            <span>Graphics</span>
+          </button>
+        )}
 
         {/* Quick-Tap Color Swatches + Native Picker */}
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
@@ -1406,16 +2498,19 @@ export default function CanvasEditor({
           </button>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
-          <span>Canvas BG</span>
-          <input
-            type="color"
-            value={bgColor}
-            onChange={(e) => handleBackgroundChange(e.target.value)}
-            className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
-            aria-label="Canvas Background Color"
-          />
-        </label>
+        {/* Hide Background control in minimal Diary / Mode A Mockup toolbar */}
+        {!showMinimalDiaryToolbar && (
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
+            <span>Canvas BG</span>
+            <input
+              type="color"
+              value={bgColor}
+              onChange={(e) => handleBackgroundChange(e.target.value)}
+              className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
+              aria-label="Canvas Background Color"
+            />
+          </label>
+        )}
 
         <button
           type="button"
@@ -1448,6 +2543,85 @@ export default function CanvasEditor({
           <Trash2 className="h-3.5 w-3.5" />
           <span>Delete</span>
         </button>
+
+        {!isMockupMode && (
+          <button
+            type="button"
+            onClick={handleToggleMarginGuides}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              showMarginGuides
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Ruler className="h-3.5 w-3.5" />
+            <span>{showMarginGuides ? 'Hide Bleed & Safe' : 'Show Bleed & Safe'}</span>
+          </button>
+        )}
+
+        {isMockupMode && typeof include_template_in_export !== 'boolean' && (
+          <button
+            type="button"
+            onClick={handleToggleIncludeMockupProof}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              includeMockupProof
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {includeMockupProof ? (
+              <Eye className="h-3.5 w-3.5" />
+            ) : (
+              <EyeOff className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {includeMockupProof ? 'Export: Mockup Proof' : 'Export: Artwork Only'}
+            </span>
+          </button>
+        )}
+
+        {isNotepad && (
+          <button
+            type="button"
+            onClick={() => setBillBookGridEnabled((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              billBookGridEnabled
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>{billBookGridEnabled ? 'Bill Book Grid: On' : 'Bill Book Grid: Off'}</span>
+          </button>
+        )}
+
+        {showCutlineTab && (
+          <button
+            type="button"
+            disabled={!hasUploadedPngForCutline}
+            onClick={() => {
+              const nextOpen = !cutlineTabOpen;
+              setCutlineTabOpen(nextOpen);
+              if (nextOpen) {
+                setDieCutShape('custom');
+                applyCutlinePreview();
+              }
+            }}
+            title={
+              hasUploadedPngForCutline
+                ? 'Trace PNG alpha-channel die-cut contour'
+                : 'Upload a transparent PNG first to enable Cutline tracer'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              cutlineTabOpen
+                ? 'border-pink-600 bg-pink-50 text-pink-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45'
+            }`}
+          >
+            <Scissors className="h-3.5 w-3.5" />
+            <span>Cutline</span>
+          </button>
+        )}
 
         {templatePngUrl && (
           <button
@@ -1529,6 +2703,462 @@ export default function CanvasEditor({
         </button>
       </div>
 
+      {/* Module 7: Diary Graphics Quick Picker */}
+      {showMinimalDiaryToolbar && diaryGraphicsOpen && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs">
+          <span className="font-bold text-slate-700">Graphics:</span>
+          <button
+            type="button"
+            onClick={() => handleAddQuickGraphic('circle')}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            + Circle Badge
+          </button>
+          <button
+            type="button"
+            onClick={() => handleAddQuickGraphic('rect')}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            + Crest Box
+          </button>
+          <button
+            type="button"
+            onClick={() => handleAddQuickGraphic('star')}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            + Star Emblem
+          </button>
+        </div>
+      )}
+
+      {/* Module 7: Diary Material Color Swatch Tab */}
+      {isDiary && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold uppercase tracking-wider text-slate-600">
+              Material Color:
+            </span>
+            {DIARY_MATERIAL_SWATCHES.map((swatch) => {
+              const active = diaryColor === swatch.id;
+              return (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  onClick={() => setDiaryColor(swatch.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition ${
+                    active
+                      ? 'border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border border-white/50 shadow-sm"
+                    style={{ backgroundColor: swatch.baseHex }}
+                  />
+                  <span>{swatch.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-[11px] font-medium text-slate-500">
+            Imprint clamped inside 40&times;80 mm light-blue zone
+          </span>
+        </div>
+      )}
+
+      {/* Module 7: Carry Bag Back Print Add-On & Lock Notice */}
+      {isCarryBag && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-3 text-xs">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              checked={carryBagBackEnabled}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setCarryBagBackEnabled(next);
+                onCarryBagBackChange?.(next);
+              }}
+              className="h-4 w-4 rounded border-slate-300 text-blue-600"
+            />
+            <span>Add Optional Back Side Print (+&#8377;50 / 10 bags)</span>
+          </label>
+          <span className="text-[11px] font-medium text-slate-600">
+            Uniform corner scaling locked &middot; Clamped to chest print box
+          </span>
+        </div>
+      )}
+
+      {/* Module 7: Mono Carton Mode A vs Mode B Switcher */}
+      {isMonoCarton && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold uppercase tracking-wider text-slate-600">
+              Mono Carton Mode:
+            </span>
+            <button
+              type="button"
+              onClick={() => setMonoCartonMode('mode-a')}
+              className={`rounded-lg border px-3 py-1.5 font-semibold transition ${
+                monoCartonMode === 'mode-a'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Mode A: Box Surface Imprint
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonoCartonMode('mode-b')}
+              className={`rounded-lg border px-3 py-1.5 font-semibold transition ${
+                monoCartonMode === 'mode-b'
+                  ? 'border-red-600 bg-red-50 text-red-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Mode B: 6-Panel Unfolded Die-Line
+            </button>
+          </div>
+          {monoCartonMode === 'mode-b' && onSwitchToUploadTab && (
+            <button
+              type="button"
+              onClick={onSwitchToUploadTab}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <UploadCloud className="h-3.5 w-3.5 text-blue-600" />
+              <span>Upload .PDF / .CDR Die-Line</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Module 5: Die-Cut Shape Clip-Mask Selector */}
+      {showShapeSelector && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+          <div className="flex items-center gap-1.5 font-bold text-slate-700">
+            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+            <span>Die-Cut Shape:</span>
+          </div>
+          {DIE_CUT_SHAPES.map((shapeOpt) => {
+            const active = dieCutShape === shapeOpt.id;
+            return (
+              <button
+                key={shapeOpt.id}
+                type="button"
+                onClick={() => {
+                  setDieCutShape(shapeOpt.id);
+                  if (shapeOpt.id === 'custom' && hasUploadedPngForCutline) {
+                    setCutlineTabOpen(true);
+                    applyCutlinePreview();
+                  } else {
+                    setCutlineTabOpen(false);
+                  }
+                }}
+                className={`rounded-lg border px-2.5 py-1 font-semibold transition ${
+                  active
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {shapeOpt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Module 5: Cutline Alpha-Channel Contour Tracer Panel */}
+      {showCutlineTab && cutlineTabOpen && hasUploadedPngForCutline && (
+        <div className="space-y-3 rounded-xl border border-pink-200 bg-pink-50/50 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-pink-900">
+              <Scissors className="h-4 w-4 text-pink-600" />
+              <span>Alpha-Channel Cutline Tracer</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCutlineColor('#EC4899');
+                  applyCutlinePreview(cutlineThreshold, cutlineBorderMm, '#EC4899');
+                }}
+                className={`rounded-md border px-2.5 py-1 font-bold ${
+                  cutlineColor === '#EC4899'
+                    ? 'border-pink-600 bg-pink-600 text-white'
+                    : 'border-slate-200 bg-white text-pink-700'
+                }`}
+              >
+                Magenta Cutline
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCutlineColor('#06B6D4');
+                  applyCutlinePreview(cutlineThreshold, cutlineBorderMm, '#06B6D4');
+                }}
+                className={`rounded-md border px-2.5 py-1 font-bold ${
+                  cutlineColor === '#06B6D4'
+                    ? 'border-cyan-600 bg-cyan-600 text-white'
+                    : 'border-slate-200 bg-white text-cyan-700'
+                }`}
+              >
+                Cyan Cutline
+              </button>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block rounded-lg border border-pink-100 bg-white px-3 py-2">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Alpha Threshold</span>
+                <span className="tabular-nums text-pink-700">{cutlineThreshold}</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={240}
+                step={5}
+                value={cutlineThreshold}
+                onChange={(e) => {
+                  const next = parseInt(e.target.value, 10);
+                  setCutlineThreshold(next);
+                  applyCutlinePreview(next, cutlineBorderMm, cutlineColor);
+                }}
+                className="mt-1.5 w-full accent-pink-600"
+              />
+            </label>
+            <label className="block rounded-lg border border-pink-100 bg-white px-3 py-2">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>White Border Offset</span>
+                <span className="tabular-nums text-pink-700">{cutlineBorderMm} mm</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={6}
+                step={0.5}
+                value={cutlineBorderMm}
+                onChange={(e) => {
+                  const next = parseFloat(e.target.value);
+                  setCutlineBorderMm(next);
+                  applyCutlinePreview(cutlineThreshold, next, cutlineColor);
+                }}
+                className="mt-1.5 w-full accent-pink-600"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* Module 4 & 6 & 8: Category Controls (Brochure Fold, Catalogue Page Count) */}
+      {(isBrochure || isCatalogue) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+          {isBrochure && (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-red-500" />
+                <span className="font-bold text-slate-700">Brochure Fold:</span>
+                {(['bi-fold', 'tri-fold', 'z-fold'] as BrochureFoldType[]).map(
+                  (foldOpt) => (
+                    <button
+                      key={foldOpt}
+                      type="button"
+                      onClick={() => onBrochureFoldChange?.(foldOpt)}
+                      className={`rounded-md border px-2.5 py-1 font-semibold capitalize transition ${
+                        brochureFold === foldOpt
+                          ? 'border-red-500 bg-red-50 text-red-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {foldOpt}
+                    </button>
+                  )
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-slate-700">Spread:</span>
+                {(['outside', 'inside'] as BrochureSide[]).map((sideOpt) => (
+                  <button
+                    key={sideOpt}
+                    type="button"
+                    onClick={() => void handleSelectPage(sideOpt)}
+                    className={`rounded-md border px-2.5 py-1 font-semibold capitalize transition ${
+                      brochureSide === sideOpt
+                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {sideOpt}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {isCatalogue && (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BookOpen className="h-3.5 w-3.5 text-blue-600" />
+                <span className="font-bold text-slate-700">Catalogue Pages:</span>
+                <select
+                  value={cataloguePageCount}
+                  onChange={(e) =>
+                    handleCataloguePageCountChange(parseInt(e.target.value, 10))
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-800"
+                >
+                  {[8, 12, 16, 20, 24].map((cnt) => (
+                    <option key={cnt} value={cnt}>
+                      {cnt} Pages ({1 + Math.ceil((cnt - 2) / 2) + 1} Views)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {onSwitchToUploadTab && (
+                <button
+                  type="button"
+                  onClick={onSwitchToUploadTab}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <UploadCloud className="h-3.5 w-3.5 text-blue-600" />
+                  <span>Direct .PDF/.CDR (25MB)</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Module 9: Butter Paper Repeat / Tile Pattern Panel */}
+      {isButterPaper && (
+        <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Grid3X3 className="h-4 w-4 text-indigo-600" />
+              <span className="text-xs font-bold uppercase tracking-wider text-indigo-950">
+                Repeat / Tile Pattern (Butter Paper)
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'single', label: 'Single Center', defaultRot: 0 },
+                  { id: 'grid', label: 'Straight Grid Repeat', defaultRot: 0 },
+                  {
+                    id: 'diagonal',
+                    label: 'Diagonal Step-and-Repeat',
+                    defaultRot: -25,
+                  },
+                ] as const
+              ).map((presetBtn) => (
+                <button
+                  key={presetBtn.id}
+                  type="button"
+                  onClick={() => {
+                    const nextRot =
+                      presetBtn.id === 'diagonal' && tileRotationDeg === 0
+                        ? presetBtn.defaultRot
+                        : presetBtn.id === 'grid' && tileMode === 'diagonal'
+                        ? 0
+                        : tileRotationDeg;
+                    setTileMode(presetBtn.id);
+                    setTileRotationDeg(nextRot);
+                    applyButterPaperTilePattern(
+                      presetBtn.id,
+                      tileScalePct,
+                      tileSpacingPx,
+                      nextRot
+                    );
+                  }}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    tileMode === presetBtn.id
+                      ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                      : 'border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-100/60'
+                  }`}
+                >
+                  {presetBtn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block rounded-lg border border-indigo-100 bg-white px-3 py-2 text-xs">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Logo Scale</span>
+                <span className="tabular-nums text-indigo-700">{tileScalePct}%</span>
+              </div>
+              <input
+                type="range"
+                min={20}
+                max={150}
+                step={5}
+                value={tileScalePct}
+                onChange={(e) => {
+                  const next = parseInt(e.target.value, 10);
+                  setTileScalePct(next);
+                  applyButterPaperTilePattern(
+                    tileMode,
+                    next,
+                    tileSpacingPx,
+                    tileRotationDeg
+                  );
+                }}
+                className="mt-1.5 w-full accent-indigo-600"
+              />
+            </label>
+
+            <label className="block rounded-lg border border-indigo-100 bg-white px-3 py-2 text-xs">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Tile Spacing</span>
+                <span className="tabular-nums text-indigo-700">{tileSpacingPx} px</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={160}
+                step={5}
+                value={tileSpacingPx}
+                onChange={(e) => {
+                  const next = parseInt(e.target.value, 10);
+                  setTileSpacingPx(next);
+                  applyButterPaperTilePattern(
+                    tileMode,
+                    tileScalePct,
+                    next,
+                    tileRotationDeg
+                  );
+                }}
+                className="mt-1.5 w-full accent-indigo-600"
+              />
+            </label>
+
+            <label className="block rounded-lg border border-indigo-100 bg-white px-3 py-2 text-xs">
+              <div className="flex justify-between font-semibold text-slate-700">
+                <span>Rotation Angle</span>
+                <span className="tabular-nums text-indigo-700">{tileRotationDeg}&deg;</span>
+              </div>
+              <input
+                type="range"
+                min={-45}
+                max={45}
+                step={1}
+                value={tileRotationDeg}
+                onChange={(e) => {
+                  const next = parseInt(e.target.value, 10);
+                  setTileRotationDeg(next);
+                  applyButterPaperTilePattern(
+                    tileMode,
+                    tileScalePct,
+                    tileSpacingPx,
+                    next
+                  );
+                }}
+                className="mt-1.5 w-full accent-indigo-600"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
       {/* Selected Text Inspector */}
       {selectedIsText && (
         <div className="grid w-full max-w-full gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 sm:grid-cols-12">
@@ -1605,31 +3235,123 @@ export default function CanvasEditor({
         </div>
       )}
 
-      {/* Canvas Viewport */}
-      <div
-        ref={wrapperRef}
-        className="flex w-full max-w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
-      >
-        <div className="flex w-full max-w-full justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto">
-          <canvas ref={canvasElRef} />
+      {/* Canvas Viewport + Module 4 Right-Side Vertical Page/Side Switcher */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-stretch">
+        <div
+          ref={wrapperRef}
+          className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
+        >
+          <div className="flex w-full max-w-full justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto">
+            <canvas ref={canvasElRef} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-3 px-2 text-center text-xs text-slate-600">
+            {!isMockupMode ? (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-blue-600" />
+                  <span>
+                    Solid Blue:{' '}
+                    {marginGeometry.preset.bleedEqualsTrim
+                      ? 'Imprint Boundary (Bleed = Trim)'
+                      : `Trim / Bleed (${marginGeometry.trimWidthMm} × ${marginGeometry.trimHeightMm} mm)`}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-green-600" />
+                  <span>Green Dashed: Safety Area</span>
+                </span>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-sky-400" />
+                <span>Light-Blue Box: Clamped Imprint Area</span>
+              </span>
+            )}
+            {isBrochure && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-red-500" />
+                <span>Red Dashed: Fold Lines ({brochureFold})</span>
+              </span>
+            )}
+            <span>
+              Export Resolution:{' '}
+              <strong>
+                {canvasWidthPx * 3} &times; {canvasHeightPx * 3} px
+              </strong>{' '}
+              (3x)
+            </span>
+          </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 px-2 text-center text-xs text-slate-600">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-red-500" />
-            {templatePngUrl && shapeLoaded
-              ? showShapeGuide
-                ? 'Red dashed Safe-Zone excluded; visible template/mockup is included in 3x PNG (click Hide Shape Guide to export artwork only).'
-                : 'Red dashed Safe-Zone & hidden mockup excluded; exporting customer text/logo only.'
-              : 'Red dashed Safe-Zone / Bleed guide (excluded from final print PNG)'}
-          </span>
-          <span>
-            Export Resolution:{' '}
-            <strong>
-              {canvasWidthPx * 3} &times; {canvasHeightPx * 3} px
-            </strong>{' '}
-            (3x)
-          </span>
-        </div>
+
+        {/* Right-Side Vertical Page/Side Switcher */}
+        {pages.length > 1 && (
+          <aside
+            aria-label="Pages and Sides Switcher"
+            className="flex w-full shrink-0 flex-col rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm md:w-44"
+          >
+            <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <span className="inline-flex items-center gap-1">
+                {isCalendar ? (
+                  <CalendarDays className="h-3.5 w-3.5 text-blue-600" />
+                ) : (
+                  <Layers className="h-3.5 w-3.5 text-blue-600" />
+                )}
+                <span>
+                  {pageMode === 'calendar-13'
+                    ? '13 Leaves'
+                    : pageMode === 'cover-4'
+                    ? '4 Covers'
+                    : `${pages.length} Sides`}
+                </span>
+              </span>
+              {pageMode === 'cover-4' && (
+                <span className="text-[9px] font-medium normal-case text-slate-400">
+                  Inner 100p fixed
+                </span>
+              )}
+            </div>
+            <div className="flex max-h-[460px] gap-2 overflow-x-auto md:flex-col md:overflow-x-hidden md:overflow-y-auto">
+              {pages.map((slot, idx) => {
+                const isActive = slot.id === activePageId;
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    onClick={() => void handleSelectPage(slot.id)}
+                    className={`flex shrink-0 flex-col gap-1 rounded-xl border p-2 text-left transition ${
+                      isActive
+                        ? 'border-blue-600 bg-blue-50/80 ring-1 ring-blue-600'
+                        : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-800">
+                      <span className="truncate">
+                        {idx + 1}. {slot.label}
+                      </span>
+                      {slot.exportedPngUrl && (
+                        <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />
+                      )}
+                    </div>
+                    <div className="flex h-11 w-24 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white md:w-full">
+                      {slot.thumbnailDataUrl ? (
+                        <img
+                          src={slot.thumbnailDataUrl}
+                          alt={slot.label}
+                          className="h-full w-full object-contain"
+                          style={previewShapeStyle}
+                        />
+                      ) : (
+                        <span className="text-[10px] font-medium text-slate-400">
+                          {isActive ? 'Editing...' : slot.shortLabel}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        )}
       </div>
 
       {errorMsg && (
@@ -1644,11 +3366,28 @@ export default function CanvasEditor({
 
       {confirmedUrl && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-            <span className="font-semibold">
-              3x Print-Ready PNG saved to Supabase Storage!
-            </span>
+          <div className="flex items-center gap-3">
+            <img
+              src={confirmedUrl}
+              alt="Exported 3x PNG Preview"
+              className="h-12 w-12 shrink-0 rounded border border-emerald-200 bg-white object-contain"
+              style={previewShapeStyle}
+            />
+            <div>
+              <div className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>
+                  {pages.length > 1
+                    ? `All ${pages.length} 3x Print-Ready PNGs saved to Supabase Storage!`
+                    : '3x Print-Ready PNG saved to Supabase Storage!'}
+                </span>
+              </div>
+              {dieCutShape !== 'none' && dieCutShape !== 'custom' && (
+                <div className="text-xs text-emerald-700">
+                  Visual preview masked to {dieCutShape}; exported PNG retains full bleed.
+                </div>
+              )}
+            </div>
           </div>
           <a
             href={confirmedUrl}
@@ -1663,7 +3402,8 @@ export default function CanvasEditor({
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <span className="text-xs text-slate-500">
-          {objectCount} {objectCount === 1 ? 'element' : 'elements'} on canvas
+          {objectCount} {objectCount === 1 ? 'element' : 'elements'} on{' '}
+          {pages.length > 1 ? activePage?.label ?? 'canvas' : 'canvas'}
         </span>
         <button
           type="button"
@@ -1674,12 +3414,16 @@ export default function CanvasEditor({
           {isExporting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Exporting 3x PNG &amp; Saving...</span>
+              <span>{exportProgressText ?? 'Exporting 3x PNG & Saving...'}</span>
             </>
           ) : (
             <>
               <CheckCircle2 className="h-4 w-4" />
-              <span>Confirm Design (Export 3x PNG)</span>
+              <span>
+                {pages.length > 1
+                  ? `Confirm Design (Export ${pages.length} Pages 3x PNG)`
+                  : 'Confirm Design (Export 3x PNG)'}
+              </span>
             </>
           )}
         </button>

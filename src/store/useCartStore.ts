@@ -29,6 +29,8 @@ export interface CartItem {
   design_source: 'studio' | 'upload';
   preview_thumbnail_url: string | null;
   canvas_json?: Record<string, unknown> | null;
+  exported_pages?: Array<{ id: string; label: string; url: string; fileName?: string }>;
+  shape_mask?: string | null;
 }
 
 export type NewCartItemInput = Omit<

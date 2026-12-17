@@ -1,11 +1,12 @@
 import { Loader2 } from 'lucide-react';
+import { pressName } from '@/config/branding';
 
 export default function GlobalLoading() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="flex items-center gap-3 text-sm font-semibold text-slate-600">
         <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-        <span>Loading PrintFlow...</span>
+        <span>Loading {pressName}...</span>
       </div>
 
       <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">

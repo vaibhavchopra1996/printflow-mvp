@@ -16,6 +16,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { formatINR, roundCurrency } from '@/lib/pricing';
+import { getShapePreviewStyle } from '@/config/studioPresets';
 import { useCartStore } from '@/store/useCartStore';
 
 export default function CartPage() {
@@ -97,6 +98,19 @@ export default function CartPage() {
               const lowerName = item.design_file_name.toLowerCase();
               const isCdr = lowerName.endsWith('.cdr');
               const isPdf = lowerName.endsWith('.pdf');
+              const shapeMask =
+                item.shape_mask ??
+                ((item.canvas_json as { shape_mask?: string } | null | undefined)
+                  ?.shape_mask ??
+                  null);
+              const exportedPages =
+                item.exported_pages ??
+                ((
+                  item.canvas_json as {
+                    exported_pages?: Array<{ id: string; label: string; url: string }>;
+                  } | null | undefined
+                )?.exported_pages ??
+                  []);
 
               return (
                 <div
@@ -110,6 +124,7 @@ export default function CartPage() {
                         src={item.preview_thumbnail_url}
                         alt={item.design_file_name}
                         className="h-full w-full object-contain p-1.5"
+                        style={getShapePreviewStyle(shapeMask)}
                       />
                     ) : isCdr ? (
                       <div className="flex flex-col items-center gap-1 text-amber-700">
@@ -157,6 +172,11 @@ export default function CartPage() {
                           >
                             {item.design_file_name}
                           </a>
+                          {exportedPages.length > 1 && (
+                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                              {exportedPages.length} pages/sides
+                            </span>
+                          )}
                           {item.design_source === 'studio' && (
                             <button
                               type="button"

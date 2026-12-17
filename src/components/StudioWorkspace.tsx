@@ -13,13 +13,22 @@ import {
   ShoppingCart,
   UploadCloud,
 } from 'lucide-react';
-import CanvasEditor from '@/components/CanvasEditor';
+import CanvasEditor, { type ExportedPageEntry } from '@/components/CanvasEditor';
 import DirectUploader from '@/components/DirectUploader';
 import {
   calculatePricing,
   formatINR,
   sortQuantitySlabs,
 } from '@/lib/pricing';
+import {
+  getShapePreviewStyle,
+  inferBrochureFoldFromText,
+  isBrochureSizeCompatible,
+  type BrochureFoldType,
+  type BrochureSide,
+  type DieCutShapeType,
+  type EnvelopeSide,
+} from '@/config/studioPresets';
 import { useCartStore } from '@/store/useCartStore';
 import type { ProductVariant, ProductWithVariants } from '@/types/database';
 
@@ -28,6 +37,7 @@ interface StudioWorkspaceProps {
   initialVariantId?: string;
   initialQty?: number;
   initialTab?: 'studio' | 'upload';
+  initialFold?: BrochureFoldType;
   reEditMode?: boolean;
 }
 
@@ -37,6 +47,8 @@ interface ConfirmedDesignState {
   designSource: 'studio' | 'upload';
   previewThumbnailUrl: string | null;
   canvasJson: Record<string, unknown> | null;
+  exportedPages?: ExportedPageEntry[];
+  shapeMask?: DieCutShapeType | null;
 }
 
 export default function StudioWorkspace({
@@ -44,6 +56,7 @@ export default function StudioWorkspace({
   initialVariantId,
   initialQty,
   initialTab = 'studio',
+  initialFold,
   reEditMode = false,
 }: StudioWorkspaceProps) {
   const router = useRouter();
@@ -88,6 +101,26 @@ export default function StudioWorkspace({
     }
     return minSlabQty;
   });
+  const [qtyInput, setQtyInput] = useState<string>(() => {
+    if (initialQty && Number.isFinite(initialQty) && initialQty > 0) {
+      return String(Math.min(maxOrderQty, Math.max(minSlabQty, Math.floor(initialQty))));
+    }
+    return String(minSlabQty);
+  });
+
+  const [brochureFold, setBrochureFold] = useState<BrochureFoldType>(() => {
+    if (initialFold) return initialFold;
+    const initVar =
+      availableVariants.find((v) => v.id === initialVariantId) ??
+      availableVariants[0];
+    if (!initVar) return 'bi-fold';
+    return inferBrochureFoldFromText(
+      `${initVar.finish} ${initVar.paper_gsm} ${initVar.dimensions ?? ''}`
+    );
+  });
+  const [brochureSide, setBrochureSide] = useState<BrochureSide>('outside');
+  const [envelopeSide, setEnvelopeSide] = useState<EnvelopeSide>('front');
+
   const [confirmedDesign, setConfirmedDesign] =
     useState<ConfirmedDesignState | null>(null);
   const [addedFeedback, setAddedFeedback] = useState(false);
@@ -100,15 +133,57 @@ export default function StudioWorkspace({
     );
   }, [availableVariants, selectedVariantId]);
 
+  function handleSelectQtyPreset(nextQty: number) {
+    const clamped = clampQuantity(nextQty);
+    setQuantity(clamped);
+    setQtyInput(String(clamped));
+  }
+
+  function handleQtyInputChange(rawValue: string) {
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    if (digitsOnly === '') {
+      setQtyInput('');
+      setQuantity(minSlabQty);
+      return;
+    }
+    const parsed = parseInt(digitsOnly, 10);
+    if (!Number.isFinite(parsed)) {
+      setQtyInput('');
+      setQuantity(minSlabQty);
+      return;
+    }
+    if (parsed > maxOrderQty) {
+      setQtyInput(String(maxOrderQty));
+      setQuantity(maxOrderQty);
+      return;
+    }
+    setQtyInput(digitsOnly);
+    setQuantity(parsed);
+  }
+
+  function handleQtyInputBlur() {
+    const parsed = parseInt(qtyInput, 10);
+    const clamped = clampQuantity(Number.isFinite(parsed) ? parsed : minSlabQty);
+    setQuantity(clamped);
+    setQtyInput(String(clamped));
+  }
+
+  const parsedQtyInput = parseInt(qtyInput, 10);
+  const safeQuantity = clampQuantity(
+    qtyInput !== '' && Number.isFinite(parsedQtyInput)
+      ? parsedQtyInput
+      : minSlabQty
+  );
+
   const pricing = useMemo(
     () =>
       calculatePricing({
         baseUnitPrice: Number(product.base_unit_price),
         variant: selectedVariant,
         slabs: sortedSlabs,
-        quantity,
+        quantity: safeQuantity,
       }),
-    [product.base_unit_price, selectedVariant, sortedSlabs, quantity]
+    [product.base_unit_price, selectedVariant, sortedSlabs, safeQuantity]
   );
 
   function handleAddToCart() {
@@ -139,6 +214,8 @@ export default function StudioWorkspace({
       design_source: confirmedDesign.designSource,
       preview_thumbnail_url: confirmedDesign.previewThumbnailUrl,
       canvas_json: confirmedDesign.canvasJson,
+      exported_pages: confirmedDesign.exportedPages,
+      shape_mask: confirmedDesign.shapeMask ?? null,
     };
 
     if (
@@ -217,6 +294,45 @@ export default function StudioWorkspace({
                 canvasHeightPx={product.canvas_height_px}
                 productSlug={product.slug}
                 productName={product.name}
+                productCategory={product.category}
+                variantDimensions={selectedVariant?.dimensions ?? null}
+                brochureFold={brochureFold}
+                brochureSide={brochureSide}
+                envelopeSide={envelopeSide}
+                onBrochureFoldChange={(nextFold) => {
+                  setBrochureFold(nextFold);
+                  if (
+                    selectedVariant &&
+                    !isBrochureSizeCompatible(
+                      nextFold,
+                      `${selectedVariant.dimensions ?? ''} ${selectedVariant.paper_gsm} ${selectedVariant.finish}`
+                    )
+                  ) {
+                    const compatible = availableVariants.find((v) =>
+                      isBrochureSizeCompatible(
+                        nextFold,
+                        `${v.dimensions ?? ''} ${v.paper_gsm} ${v.finish}`
+                      )
+                    );
+                    if (compatible) setSelectedVariantId(compatible.id);
+                  }
+                }}
+                onBrochureSideChange={setBrochureSide}
+                onEnvelopeSideChange={setEnvelopeSide}
+                onCarryBagBackChange={(enabled) => {
+                  const match = availableVariants.find((v) => {
+                    const txt = `${v.paper_gsm} ${v.finish} ${v.dimensions ?? ''}`.toLowerCase();
+                    const isDouble =
+                      txt.includes('both') ||
+                      txt.includes('double') ||
+                      txt.includes('back');
+                    return enabled ? isDouble : !isDouble;
+                  });
+                  if (match) {
+                    setSelectedVariantId(match.id);
+                  }
+                }}
+                onSwitchToUploadTab={() => setActiveTab('upload')}
                 templatePngUrl={product.template_png_url ?? null}
                 initialCanvasJson={activeReEditCanvasJson}
                 onDesignConfirmed={(result) => {
@@ -227,6 +343,8 @@ export default function StudioWorkspace({
                     designSource: 'studio',
                     previewThumbnailUrl: result.previewThumbnailUrl,
                     canvasJson: result.canvas_json,
+                    exportedPages: result.exportedPages,
+                    shapeMask: result.shapeMask ?? null,
                   });
                 }}
               />
@@ -265,15 +383,27 @@ export default function StudioWorkspace({
                   onChange={(e) => setSelectedVariantId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
                 >
-                  {availableVariants.map((variant) => (
-                    <option key={variant.id} value={variant.id}>
-                      {variant.paper_gsm} — {variant.finish} (
-                      {Number(variant.price_modifier) > 0
-                        ? `+${formatINR(Number(variant.price_modifier))}`
-                        : 'Base'}
-                      )
-                    </option>
-                  ))}
+                  {availableVariants.map((variant) => {
+                    const varText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
+                    const incompatibleBrochure =
+                      product.category === 'Brochure' &&
+                      !isBrochureSizeCompatible(brochureFold, varText);
+                    return (
+                      <option
+                        key={variant.id}
+                        value={variant.id}
+                        disabled={incompatibleBrochure}
+                      >
+                        {variant.paper_gsm} — {variant.finish} (
+                        {incompatibleBrochure
+                          ? 'Incompatible'
+                          : Number(variant.price_modifier) > 0
+                          ? `+${formatINR(Number(variant.price_modifier))}`
+                          : 'Base'}
+                        )
+                      </option>
+                    );
+                  })}
                 </select>
                 {selectedVariant?.dimensions && (
                   <p className="mt-1 text-xs text-slate-500">
@@ -292,7 +422,7 @@ export default function StudioWorkspace({
                   <button
                     key={slab.qty}
                     type="button"
-                    onClick={() => setQuantity(slab.qty)}
+                    onClick={() => handleSelectQtyPreset(slab.qty)}
                     className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                       quantity === slab.qty
                         ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -305,16 +435,12 @@ export default function StudioWorkspace({
                 ))}
               </div>
               <input
-                type="number"
-                min={minSlabQty}
-                max={maxOrderQty}
-                step={1}
-                value={quantity}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  setQuantity(Number.isFinite(val) ? val : minSlabQty);
-                }}
-                onBlur={() => setQuantity((prev) => clampQuantity(prev))}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={qtyInput}
+                onChange={(e) => handleQtyInputChange(e.target.value)}
+                onBlur={handleQtyInputBlur}
                 className="mt-2.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>
@@ -357,6 +483,7 @@ export default function StudioWorkspace({
                         src={confirmedDesign.previewThumbnailUrl}
                         alt={confirmedDesign.designFileName}
                         className="h-14 w-14 shrink-0 rounded-lg border border-emerald-200 bg-white object-contain"
+                        style={getShapePreviewStyle(confirmedDesign.shapeMask)}
                       />
                     ) : (
                       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700">
@@ -383,6 +510,12 @@ export default function StudioWorkspace({
                       <p className="mt-0.5 truncate text-xs font-medium text-slate-700">
                         {confirmedDesign.designFileName}
                       </p>
+                      {confirmedDesign.exportedPages &&
+                        confirmedDesign.exportedPages.length > 1 && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                            {confirmedDesign.exportedPages.length} sides/pages exported
+                          </p>
+                        )}
                     </div>
                   </div>
                 </div>

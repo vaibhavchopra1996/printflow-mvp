@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import AdminOrderTable from '@/components/AdminOrderTable';
 import AdminProductForm from '@/components/AdminProductForm';
+import { pressName, TEST_PRODUCT_SLUGS_TO_CLEANUP } from '@/config/branding';
 import { getProductPreviewImage } from '@/lib/constants';
 import { formatINR } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/client';
@@ -113,7 +114,7 @@ export default function AdminDashboard({
             <span>Admin Authenticated: {adminEmail}</span>
           </div>
           <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            PrintFlow Operations &amp; Catalog Admin
+            {pressName} Operations &amp; Catalog Admin
           </h1>
         </div>
 
@@ -209,6 +210,22 @@ export default function AdminDashboard({
               {deleteError && (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
                   {deleteError}
+                </div>
+              )}
+
+              {/* Utility reminder to clean up test slug (e.g. heaven-test) after verification */}
+              {products.some((p) =>
+                (TEST_PRODUCT_SLUGS_TO_CLEANUP as readonly string[]).includes(
+                  p.slug
+                )
+              ) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                  Catalog Hygiene Note: Test product slug{' '}
+                  <code className="rounded bg-amber-100 px-1 py-0.5 font-mono font-bold">
+                    heaven-test
+                  </code>{' '}
+                  is currently active. Delete it from this table once pre-launch
+                  verification is complete.
                 </div>
               )}
 

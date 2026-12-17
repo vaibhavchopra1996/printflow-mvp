@@ -189,6 +189,19 @@ export default function AdminOrderTable({
                         const isCdr = lowerName.endsWith('.cdr');
                         const isPdf = lowerName.endsWith('.pdf');
                         const dlKey = `${order.id}-${idx}`;
+                        const exportedPages =
+                          item.exported_pages ??
+                          ((
+                            item.canvas_json as {
+                              exported_pages?: Array<{
+                                id: string;
+                                label: string;
+                                url: string;
+                                fileName?: string;
+                              }>;
+                            } | null | undefined
+                          )?.exported_pages ??
+                            []);
 
                         return (
                           <div
@@ -214,6 +227,27 @@ export default function AdminOrderTable({
                                   {item.design_file_name}
                                 </span>
                               </div>
+                              {exportedPages.length > 1 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  {exportedPages.map((pg, pgIdx) => (
+                                    <button
+                                      key={`${dlKey}-${pg.id}`}
+                                      type="button"
+                                      onClick={() =>
+                                        handleDownloadPrintFile(
+                                          pg.url,
+                                          pg.fileName ||
+                                            `${item.product_slug}-${pg.id}.png`,
+                                          `${dlKey}-${pg.id}`
+                                        )
+                                      }
+                                      className="rounded border border-blue-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-50"
+                                    >
+                                      {pgIdx + 1}. {pg.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
 
                             <button

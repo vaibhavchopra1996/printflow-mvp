@@ -16,6 +16,7 @@ import {
   Phone,
   User,
 } from 'lucide-react';
+import { logoUrl, pressName } from '@/config/branding';
 import { createClient } from '@/lib/supabase/client';
 
 function sanitizeRedirectTarget(raw: string | null): string {
@@ -169,12 +170,22 @@ function LoginFormContent() {
     <div className="mx-auto flex min-h-[calc(100vh-12rem)] max-w-md flex-col justify-center px-4 py-12 sm:px-6">
       <div className="rounded-3xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <Layers className="h-5 w-5" />
-          </span>
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt={pressName}
+              className="h-10 w-10 rounded-xl object-contain"
+            />
+          ) : (
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+              <Layers className="h-5 w-5" />
+            </span>
+          )}
           <div>
             <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-              {mode === 'signin' ? 'Sign in to PrintFlow' : 'Create PrintFlow Account'}
+              {mode === 'signin'
+                ? `Sign in to ${pressName}`
+                : `Create ${pressName} Account`}
             </h1>
             <p className="text-xs text-slate-500">
               Redirecting to <span className="font-mono font-semibold text-slate-700">{redirectTo}</span>

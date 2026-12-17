@@ -10,7 +10,14 @@ export default async function StudioPage({
   searchParams,
 }: {
   params: { slug: string };
-  searchParams?: { variantId?: string; qty?: string; tab?: string; reEdit?: string };
+  searchParams?: {
+    variantId?: string;
+    qty?: string;
+    tab?: string;
+    reEdit?: string;
+    fold?: string;
+    brochureSize?: string;
+  };
 }) {
   const supabase = createClient();
   const { data, error } = await supabase
@@ -27,6 +34,12 @@ export default async function StudioPage({
   const product = data as unknown as ProductWithVariants;
   const parsedQty = searchParams?.qty ? parseInt(searchParams.qty, 10) : undefined;
   const initialTab = searchParams?.tab === 'upload' ? 'upload' : 'studio';
+  const initialFold =
+    searchParams?.fold === 'bi-fold' ||
+    searchParams?.fold === 'tri-fold' ||
+    searchParams?.fold === 'z-fold'
+      ? searchParams.fold
+      : undefined;
 
   return (
     <StudioWorkspace
@@ -34,6 +47,7 @@ export default async function StudioPage({
       initialVariantId={searchParams?.variantId}
       initialQty={parsedQty && Number.isFinite(parsedQty) ? parsedQty : undefined}
       initialTab={initialTab}
+      initialFold={initialFold}
       reEditMode={searchParams?.reEdit === '1'}
     />
   );

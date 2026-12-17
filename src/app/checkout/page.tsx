@@ -14,6 +14,7 @@ import {
   ShoppingBag,
   Truck,
 } from 'lucide-react';
+import { pressName } from '@/config/branding';
 import { formatINR, roundCurrency } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/client';
 import { useCartStore } from '@/store/useCartStore';
@@ -191,7 +192,7 @@ export default function CheckoutPage() {
         key: createData.keyId,
         amount: createData.amount,
         currency: createData.currency,
-        name: 'PrintFlow Studio',
+        name: `${pressName} Studio`,
         description: `Print Order (${items.length} ${
           items.length === 1 ? 'item' : 'items'
         })`,

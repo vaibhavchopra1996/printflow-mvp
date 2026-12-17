@@ -18,7 +18,26 @@ import {
   formatINR,
   sortQuantitySlabs,
 } from '@/lib/pricing';
+import {
+  inferBrochureFoldFromText,
+  inferBrochureSizeFromText,
+  isBrochureSizeCompatible,
+  type BrochureFoldType,
+  type BrochureSizeOption,
+} from '@/config/studioPresets';
 import type { ProductVariant, ProductWithVariants } from '@/types/database';
+
+const BROCHURE_FOLDS: { value: BrochureFoldType; label: string; lines: string }[] = [
+  { value: 'bi-fold', label: 'Bi-Fold', lines: '1 center fold (4 panels)' },
+  { value: 'tri-fold', label: 'Tri-Fold', lines: '2 folds (6 panels)' },
+  { value: 'z-fold', label: 'Z-Fold', lines: '2 accordion folds (6 panels)' },
+];
+
+const BROCHURE_SIZES: { value: BrochureSizeOption; label: string; dims: string }[] = [
+  { value: 'DL', label: 'DL', dims: '297 × 210 mm trim' },
+  { value: 'A6', label: 'A6', dims: '315 × 148.5 mm trim' },
+  { value: 'A5', label: 'A5', dims: '210 × 148 mm trim' },
+];
 
 interface ProductConfiguratorProps {
   product: ProductWithVariants;
@@ -50,6 +69,23 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
     availableVariants[0]?.id ?? ''
   );
   const [quantity, setQuantity] = useState<number>(minSlabQty);
+  const [qtyInput, setQtyInput] = useState<string>(String(minSlabQty));
+
+  const isBrochure = product.category === 'Brochure';
+  const [brochureFold, setBrochureFold] = useState<BrochureFoldType>(() => {
+    const first = availableVariants[0];
+    if (!first) return 'bi-fold';
+    const text = `${first.finish} ${first.paper_gsm} ${first.dimensions ?? ''}`;
+    return inferBrochureFoldFromText(text);
+  });
+  const [brochureSize, setBrochureSize] = useState<BrochureSizeOption>(() => {
+    const first = availableVariants[0];
+    const inferred = inferBrochureSizeFromText(first?.dimensions);
+    const fold = first
+      ? inferBrochureFoldFromText(`${first.finish} ${first.paper_gsm} ${first.dimensions ?? ''}`)
+      : 'bi-fold';
+    return isBrochureSizeCompatible(fold, inferred) ? inferred : 'DL';
+  });
 
   const selectedVariant: ProductVariant | null = useMemo(() => {
     return (
@@ -97,9 +133,80 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
     if (next) setSelectedVariantId(next.id);
   }
 
-  const safeQuantity = Math.max(
-    minSlabQty,
-    Math.min(maxOrderQty, quantity || minSlabQty)
+  function handleSelectQuantityPreset(nextQty: number) {
+    const clamped = clampQuantity(nextQty);
+    setQuantity(clamped);
+    setQtyInput(String(clamped));
+  }
+
+  function handleCustomQtyChange(rawValue: string) {
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    if (digitsOnly === '') {
+      setQtyInput('');
+      setQuantity(minSlabQty);
+      return;
+    }
+    const parsed = parseInt(digitsOnly, 10);
+    if (!Number.isFinite(parsed)) {
+      setQtyInput('');
+      setQuantity(minSlabQty);
+      return;
+    }
+    if (parsed > maxOrderQty) {
+      setQtyInput(String(maxOrderQty));
+      setQuantity(maxOrderQty);
+      return;
+    }
+    setQtyInput(digitsOnly);
+    setQuantity(parsed);
+  }
+
+  function handleCustomQtyBlur() {
+    const parsed = parseInt(qtyInput, 10);
+    const clamped = clampQuantity(Number.isFinite(parsed) ? parsed : minSlabQty);
+    setQuantity(clamped);
+    setQtyInput(String(clamped));
+  }
+
+  function handleSelectBrochureFold(nextFold: BrochureFoldType) {
+    setBrochureFold(nextFold);
+    if (!isBrochureSizeCompatible(nextFold, brochureSize)) {
+      setBrochureSize('DL');
+    }
+    if (selectedVariant) {
+      const currentVarText = `${selectedVariant.dimensions ?? ''} ${selectedVariant.paper_gsm} ${selectedVariant.finish}`;
+      if (!isBrochureSizeCompatible(nextFold, currentVarText)) {
+        const compatibleVariant = availableVariants.find((v) =>
+          isBrochureSizeCompatible(
+            nextFold,
+            `${v.dimensions ?? ''} ${v.paper_gsm} ${v.finish}`
+          )
+        );
+        if (compatibleVariant) {
+          setSelectedVariantId(compatibleVariant.id);
+        }
+      }
+    }
+  }
+
+  function handleSelectBrochureSize(nextSize: BrochureSizeOption) {
+    if (!isBrochureSizeCompatible(brochureFold, nextSize)) return;
+    setBrochureSize(nextSize);
+    const matchingVariant = availableVariants.find((v) =>
+      `${v.dimensions ?? ''} ${v.finish} ${v.paper_gsm}`
+        .toLowerCase()
+        .includes(nextSize.toLowerCase())
+    );
+    if (matchingVariant) {
+      setSelectedVariantId(matchingVariant.id);
+    }
+  }
+
+  const parsedInputQty = parseInt(qtyInput, 10);
+  const safeQuantity = clampQuantity(
+    qtyInput !== '' && Number.isFinite(parsedInputQty)
+      ? parsedInputQty
+      : minSlabQty
   );
 
   const pricing = useMemo(
@@ -113,11 +220,9 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
     [product.base_unit_price, selectedVariant, sortedSlabs, safeQuantity]
   );
 
-  const studioBaseUrl = selectedVariant
-    ? `/studio/${product.slug}?variantId=${encodeURIComponent(
-        selectedVariant.id
-      )}&qty=${pricing.quantity}`
-    : `/studio/${product.slug}?qty=${pricing.quantity}`;
+  const brochureParams = isBrochure
+    ? `&fold=${encodeURIComponent(brochureFold)}&brochureSize=${encodeURIComponent(brochureSize)}`
+    : '';
 
   return (
     <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -221,13 +326,22 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
               {availableVariants.map((variant) => {
                 const isSelected = selectedVariant?.id === variant.id;
                 const modifier = Number(variant.price_modifier ?? 0);
+                const variantText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
+                const isIncompatibleBrochureVariant =
+                  isBrochure && !isBrochureSizeCompatible(brochureFold, variantText);
                 return (
                   <button
                     key={variant.id}
                     type="button"
-                    onClick={() => setSelectedVariantId(variant.id)}
+                    disabled={isIncompatibleBrochureVariant}
+                    onClick={() => {
+                      if (isIncompatibleBrochureVariant) return;
+                      setSelectedVariantId(variant.id);
+                    }}
                     className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
-                      isSelected
+                      isIncompatibleBrochureVariant
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-55'
+                        : isSelected
                         ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
                         : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white'
                     }`}
@@ -241,15 +355,21 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
                           {variant.finish}
                         </div>
                       </div>
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-xs font-bold ${
-                          modifier > 0
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {modifier > 0 ? `+${formatINR(modifier)}/pc` : 'Included'}
-                      </span>
+                      {isIncompatibleBrochureVariant ? (
+                        <span className="rounded-md bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
+                          Incompatible
+                        </span>
+                      ) : (
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
+                            modifier > 0
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {modifier > 0 ? `+${formatINR(modifier)}/pc` : 'Included'}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
                       <Ruler className="h-3.5 w-3.5 text-slate-400" />
@@ -288,6 +408,95 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
         </div>
       )}
 
+      {/* Brochure Fold & Size Compatibility Guard */}
+      {isBrochure && (
+        <div className="space-y-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Brochure Fold Configuration
+              </label>
+              <span className="text-[11px] font-semibold text-blue-700">
+                Studio Fold Guides Enabled
+              </span>
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {BROCHURE_FOLDS.map((foldOpt) => {
+                const active = brochureFold === foldOpt.value;
+                return (
+                  <button
+                    key={foldOpt.value}
+                    type="button"
+                    onClick={() => handleSelectBrochureFold(foldOpt.value)}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      active
+                        ? 'border-blue-600 bg-white ring-1 ring-blue-600'
+                        : 'border-slate-200 bg-white/80 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-900">
+                      {foldOpt.label}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {foldOpt.lines}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Brochure Sheet Size
+              </label>
+              {(brochureFold === 'tri-fold' || brochureFold === 'z-fold') && (
+                <span className="text-[11px] font-medium text-amber-700">
+                  A5 is Incompatible with Tri-Fold / Z-Fold (select DL or A6)
+                </span>
+              )}
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {BROCHURE_SIZES.map((sizeOpt) => {
+                const compatible = isBrochureSizeCompatible(
+                  brochureFold,
+                  sizeOpt.value
+                );
+                const active = brochureSize === sizeOpt.value && compatible;
+                return (
+                  <button
+                    key={sizeOpt.value}
+                    type="button"
+                    disabled={!compatible}
+                    onClick={() => handleSelectBrochureSize(sizeOpt.value)}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                      !compatible
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-65'
+                        : active
+                        ? 'border-blue-600 bg-white text-blue-700 ring-1 ring-blue-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-bold">{sizeOpt.label}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {sizeOpt.dims}
+                      </div>
+                    </div>
+                    {!compatible && (
+                      <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                        Incompatible
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quantity Slab Buttons */}
       <div className="border-t border-slate-100 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -316,7 +525,7 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
               <button
                 key={slab.qty}
                 type="button"
-                onClick={() => setQuantity(slab.qty)}
+                onClick={() => handleSelectQuantityPreset(slab.qty)}
                 className={`flex flex-col rounded-xl border p-3 text-left transition ${
                   isSelected
                     ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600'
@@ -350,21 +559,12 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           </label>
           <input
             id="custom-qty"
-            type="number"
-            min={minSlabQty}
-            max={maxOrderQty}
-            step={1}
-            value={quantity}
-            onChange={(e) => {
-              let val = parseInt(e.target.value, 10);
-              if (Number.isFinite(val)) {
-                if (val > maxOrderQty) val = maxOrderQty;
-                setQuantity(val);
-              } else {
-                setQuantity(minSlabQty);
-              }
-            }}
-            onBlur={() => setQuantity((prev) => clampQuantity(prev))}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={qtyInput}
+            onChange={(e) => handleCustomQtyChange(e.target.value)}
+            onBlur={handleCustomQtyBlur}
             className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
           />
           <span className="text-xs text-slate-500">
@@ -437,14 +637,18 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           type="button"
           disabled={navigatingMode !== null}
           onClick={() => {
-            const clamped = clampQuantity(quantity);
+            const parsed = parseInt(qtyInput, 10);
+            const clamped = clampQuantity(
+              Number.isFinite(parsed) ? parsed : minSlabQty
+            );
             setQuantity(clamped);
+            setQtyInput(String(clamped));
             setNavigatingMode('studio');
             const targetUrl = selectedVariant
               ? `/studio/${product.slug}?variantId=${encodeURIComponent(
                   selectedVariant.id
-                )}&qty=${clamped}`
-              : `/studio/${product.slug}?qty=${clamped}`;
+                )}&qty=${clamped}${brochureParams}`
+              : `/studio/${product.slug}?qty=${clamped}${brochureParams}`;
             router.push(targetUrl);
           }}
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
@@ -465,14 +669,18 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
           type="button"
           disabled={navigatingMode !== null}
           onClick={() => {
-            const clamped = clampQuantity(quantity);
+            const parsed = parseInt(qtyInput, 10);
+            const clamped = clampQuantity(
+              Number.isFinite(parsed) ? parsed : minSlabQty
+            );
             setQuantity(clamped);
+            setQtyInput(String(clamped));
             setNavigatingMode('upload');
             const targetUrl = selectedVariant
               ? `/studio/${product.slug}?variantId=${encodeURIComponent(
                   selectedVariant.id
-                )}&qty=${clamped}&tab=upload`
-              : `/studio/${product.slug}?qty=${clamped}&tab=upload`;
+                )}&qty=${clamped}${brochureParams}&tab=upload`
+              : `/studio/${product.slug}?qty=${clamped}${brochureParams}&tab=upload`;
             router.push(targetUrl);
           }}
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
