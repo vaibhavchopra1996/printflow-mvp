@@ -447,7 +447,7 @@ export default function CanvasEditor({
         lockUniScaling: true,
         lockScalingFlip: true,
         hoverCursor: 'move',
-        excludeFromExport: false,
+        excludeFromExport: !showShapeGuideRef.current,
       });
       shapeOverlay.setCoords();
       canvas.sendObjectToBack(shapeOverlay);
@@ -465,7 +465,7 @@ export default function CanvasEditor({
       lockUniScaling: true,
       lockScalingFlip: true,
       hoverCursor: 'default',
-      excludeFromExport: false,
+      excludeFromExport: !showShapeGuideRef.current,
     });
     if (canvas.getActiveObject() === shapeOverlay) {
       canvas.discardActiveObject();
@@ -580,7 +580,7 @@ export default function CanvasEditor({
           lockUniScaling: true,
           lockScalingFlip: true,
           hoverCursor: 'default',
-          excludeFromExport: false,
+          excludeFromExport: !showShapeGuideRef.current,
           visible: showShapeGuideRef.current,
         });
         shapeImg.isShapeOverlay = true;
@@ -1138,7 +1138,10 @@ export default function CanvasEditor({
     const canvas = fabricRef.current;
     const shapeOverlay = shapeOverlayRef.current;
     if (canvas && shapeOverlay) {
-      shapeOverlay.set('visible', next);
+      shapeOverlay.set({
+        visible: next,
+        excludeFromExport: !next,
+      });
       syncBleedGuideToBounds(canvas);
       if (next) {
         clampAllUserObjectsToBounds(canvas);
@@ -1197,16 +1200,19 @@ export default function CanvasEditor({
     setIsExporting(true);
 
     try {
+      const includeMockupInExport = showShapeGuideRef.current;
       canvas.discardActiveObject();
       if (guide) {
         guide.set('visible', false);
       }
       if (shapeOverlay) {
         shapeOverlay.set({
-          excludeFromExport: false,
-          visible: true,
+          excludeFromExport: !includeMockupInExport,
+          visible: includeMockupInExport,
         });
-        canvas.sendObjectToBack(shapeOverlay);
+        if (includeMockupInExport) {
+          canvas.sendObjectToBack(shapeOverlay);
+        }
       }
       canvas.requestRenderAll();
       canvas.renderAll();
@@ -1215,7 +1221,10 @@ export default function CanvasEditor({
         format: 'png',
         multiplier: 3,
         quality: 1,
-        filter: (obj) => !obj.excludeFromExport && obj !== guide,
+        filter: (obj) =>
+          !obj.excludeFromExport &&
+          obj !== guide &&
+          (includeMockupInExport || obj !== shapeOverlay),
       });
 
       if (!blob) {
@@ -1278,7 +1287,10 @@ export default function CanvasEditor({
         guide.set('visible', true);
       }
       if (shapeOverlay) {
-        shapeOverlay.set('visible', showShapeGuideRef.current);
+        shapeOverlay.set({
+          visible: showShapeGuideRef.current,
+          excludeFromExport: !showShapeGuideRef.current,
+        });
       }
       keepBleedGuideOnTop(canvas);
       canvas.renderAll();
@@ -1604,7 +1616,11 @@ export default function CanvasEditor({
         <div className="mt-3 flex flex-wrap items-center justify-center gap-3 px-2 text-center text-xs text-slate-600">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-red-500" />
-            Red dashed Safe-Zone / Bleed guide (excluded from final print PNG)
+            {templatePngUrl && shapeLoaded
+              ? showShapeGuide
+                ? 'Red dashed Safe-Zone excluded; visible template/mockup is included in 3x PNG (click Hide Shape Guide to export artwork only).'
+                : 'Red dashed Safe-Zone & hidden mockup excluded; exporting customer text/logo only.'
+              : 'Red dashed Safe-Zone / Bleed guide (excluded from final print PNG)'}
           </span>
           <span>
             Export Resolution:{' '}
