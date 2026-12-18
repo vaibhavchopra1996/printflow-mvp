@@ -58,7 +58,12 @@ export default function SmartPreviewModal({
     Boolean(preflight.bindingWarning);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${productName} Press Proof Review`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm"
+    >
       <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
@@ -122,6 +127,12 @@ export default function SmartPreviewModal({
               alt={`${productName} Smart Proof`}
               exportedPages={exportedPages}
               shapeMask={shapeMask}
+              isAlreadyMergedProof={Boolean(
+                previewUrl?.includes('-reference-proof-') ||
+                  exportedPages.some((p) => Boolean(p.referenceProofUrl)) ||
+                  category === 'Carry Bag' ||
+                  category === 'Diary'
+              )}
               size="lg"
             />
           ) : (

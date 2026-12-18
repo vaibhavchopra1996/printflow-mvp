@@ -17,6 +17,7 @@ interface ProductMockupFrameProps {
   alt: string;
   exportedPages?: MockupPageSlide[];
   shapeMask?: string | null;
+  isAlreadyMergedProof?: boolean;
   size?: 'sm' | 'lg';
 }
 
@@ -26,6 +27,7 @@ export default function ProductMockupFrame({
   alt,
   exportedPages = [],
   shapeMask = null,
+  isAlreadyMergedProof = false,
   size = 'lg',
 }: ProductMockupFrameProps) {
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
@@ -44,17 +46,50 @@ export default function ProductMockupFrame({
   const isSm = size === 'sm';
   const shapeStyle = getShapePreviewStyle(shapeMask);
 
+  const hasMergedProofSlide = Boolean(currentSlide?.referenceProofUrl);
+  const isMergedProofUrl =
+    typeof displayUrl === 'string' && displayUrl.includes('-reference-proof-');
+  const shouldRenderNeutralCard = Boolean(
+    isAlreadyMergedProof ||
+      hasMergedProofSlide ||
+      isMergedProofUrl ||
+      category === 'Carry Bag' ||
+      category === 'Diary'
+  );
+
   if (!displayUrl) {
     return null;
   }
 
   let frameContent: React.ReactNode;
 
-  if (category === 'Visiting Card') {
+  const smImgClass = 'block max-h-[86px] w-auto max-w-full object-contain';
+  const lgImgClass = 'block h-auto w-full object-contain';
+
+  if (shouldRenderNeutralCard) {
     frameContent = (
       <div
-        className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/80 ${
+          isSm ? 'p-2' : 'min-h-[260px] border border-slate-200/80 p-4 sm:p-6'
+        }`}
+      >
+        <img
+          src={displayUrl}
+          alt={alt}
+          className={`block object-contain ${
+            isSm
+              ? 'max-h-full max-w-full rounded drop-shadow-sm'
+              : 'max-h-[340px] max-w-full rounded-lg bg-white p-1.5 shadow-sm'
+          }`}
+          style={shapeStyle}
+        />
+      </div>
+    );
+  } else if (category === 'Visiting Card') {
+    frameContent = (
+      <div
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
         style={{
           background:
@@ -67,14 +102,14 @@ export default function ProductMockupFrame({
             transform: isSm
               ? 'perspective(500px) rotateX(8deg) rotateY(-10deg)'
               : 'perspective(800px) rotateX(10deg) rotateY(-12deg)',
-            maxWidth: isSm ? '92%' : '360px',
+            maxWidth: isSm ? '90%' : '360px',
             ...shapeStyle,
           }}
         >
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
         </div>
       </div>
@@ -82,21 +117,21 @@ export default function ProductMockupFrame({
   } else if (category === 'Brochure') {
     frameContent = (
       <div
-        className={`relative flex w-full items-center justify-center rounded-xl bg-slate-200/80 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-slate-200/80 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
           className="relative overflow-hidden rounded bg-white shadow-[0_14px_26px_-10px_rgba(15,23,42,0.4)]"
           style={{
-            maxWidth: isSm ? '94%' : '420px',
+            maxWidth: isSm ? '92%' : '420px',
             transform: 'perspective(900px) rotateX(6deg)',
           }}
         >
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
           {/* Subtle 3D fold crease shading */}
           <div className="pointer-events-none absolute inset-y-0 left-1/3 w-3 -translate-x-1/2 bg-gradient-to-r from-transparent via-slate-900/15 to-transparent" />
@@ -107,8 +142,8 @@ export default function ProductMockupFrame({
   } else if (category === 'Stickers and Labels') {
     frameContent = (
       <div
-        className={`relative flex w-full items-center justify-center rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
@@ -121,7 +156,7 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
         </div>
       </div>
@@ -130,14 +165,14 @@ export default function ProductMockupFrame({
     const showFlap = envelopeFlapOpen || (isSm && activeSlideIdx === 1);
     frameContent = (
       <div
-        className={`relative flex w-full flex-col items-center justify-center rounded-xl bg-slate-100 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-xl bg-slate-100 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         {showFlap && (
           <div
             className={`w-full border-x border-t border-slate-300 bg-slate-50 shadow-inner ${
-              isSm ? 'h-5 max-w-[90%]' : 'h-12 max-w-[360px]'
+              isSm ? 'h-4 max-w-[90%]' : 'h-12 max-w-[360px]'
             }`}
             style={{
               clipPath: 'polygon(0 100%, 50% 0, 100% 100%)',
@@ -151,7 +186,13 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={
+              isSm
+                ? showFlap
+                  ? 'block max-h-[68px] w-auto max-w-full object-contain'
+                  : smImgClass
+                : lgImgClass
+            }
           />
         </div>
         {!isSm && (
@@ -168,8 +209,8 @@ export default function ProductMockupFrame({
   } else if (category === 'Diary' || category === 'Hard Bound Book') {
     frameContent = (
       <div
-        className={`relative flex w-full items-center justify-center rounded-xl bg-gradient-to-b from-slate-100 to-slate-200 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-100 to-slate-200 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
@@ -185,7 +226,7 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
         </div>
       </div>
@@ -193,8 +234,8 @@ export default function ProductMockupFrame({
   } else if (category === 'Carry Bag') {
     frameContent = (
       <div
-        className={`relative flex w-full flex-col items-center justify-center rounded-xl bg-gradient-to-b from-slate-100 to-amber-50/40 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-100 to-amber-50/40 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
@@ -209,7 +250,11 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={
+              isSm
+                ? 'block max-h-[76px] w-auto max-w-full object-contain'
+                : lgImgClass
+            }
           />
         </div>
       </div>
@@ -219,8 +264,8 @@ export default function ProductMockupFrame({
   ) {
     frameContent = (
       <div
-        className={`relative flex w-full items-center justify-center rounded-xl bg-slate-100 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-slate-100 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
@@ -233,7 +278,7 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
           <div className="w-3 shrink-0 bg-gradient-to-l from-amber-900/20 to-amber-700/5" />
         </div>
@@ -242,8 +287,8 @@ export default function ProductMockupFrame({
   } else if (category === 'Tent Card') {
     frameContent = (
       <div
-        className={`relative flex w-full flex-col items-center justify-center rounded-xl bg-gradient-to-b from-slate-100 to-slate-200 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-100 to-slate-200 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
@@ -256,7 +301,7 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
         </div>
         <div
@@ -269,8 +314,8 @@ export default function ProductMockupFrame({
   } else if (category === 'Sunboard 3mm and 5mm') {
     frameContent = (
       <div
-        className={`relative flex w-full flex-col items-center justify-center rounded-xl bg-gradient-to-b from-slate-200/70 to-slate-300/60 ${
-          isSm ? 'h-full p-2' : 'min-h-[260px] p-6'
+        className={`relative flex w-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-200/70 to-slate-300/60 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
         }`}
       >
         <div
@@ -283,7 +328,7 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
         </div>
       </div>
@@ -291,8 +336,8 @@ export default function ProductMockupFrame({
   } else {
     frameContent = (
       <div
-        className={`relative flex w-full items-center justify-center rounded-xl bg-slate-100 ${
-          isSm ? 'h-full p-1.5' : 'min-h-[260px] p-5'
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-slate-100 ${
+          isSm ? 'p-1.5' : 'min-h-[260px] p-5'
         }`}
       >
         <div
@@ -302,7 +347,7 @@ export default function ProductMockupFrame({
           <img
             src={displayUrl}
             alt={alt}
-            className="block h-auto w-full object-contain"
+            className={isSm ? smImgClass : lgImgClass}
           />
         </div>
       </div>

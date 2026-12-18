@@ -118,6 +118,20 @@ export default function CartPage() {
                 )?.exported_pages ??
                   []);
 
+              const isAlreadyMergedProof = Boolean(
+                item.reference_proof_url ||
+                  (
+                    item.canvas_json as
+                      | { reference_proof_url?: string }
+                      | null
+                      | undefined
+                  )?.reference_proof_url ||
+                  exportedPages.some((p) => Boolean(p.referenceProofUrl)) ||
+                  item.preview_thumbnail_url?.includes('-reference-proof-') ||
+                  item.product_category === 'Carry Bag' ||
+                  item.product_category === 'Diary'
+              );
+
               return (
                 <div
                   key={item.id}
@@ -132,6 +146,7 @@ export default function CartPage() {
                         alt={item.design_file_name}
                         exportedPages={exportedPages}
                         shapeMask={shapeMask}
+                        isAlreadyMergedProof={isAlreadyMergedProof}
                         size="sm"
                       />
                     ) : isCdr ? (
