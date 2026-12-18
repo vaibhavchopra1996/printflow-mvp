@@ -7,6 +7,8 @@ export interface MockupPageSlide {
   id: string;
   label: string;
   url: string;
+  rawArtworkUrl?: string;
+  referenceProofUrl?: string;
 }
 
 interface ProductMockupFrameProps {
@@ -37,7 +39,8 @@ export default function ProductMockupFrame({
       : [];
 
   const currentSlide = slides[activeSlideIdx] ?? slides[0];
-  const displayUrl = currentSlide?.url ?? imageUrl;
+  const displayUrl =
+    currentSlide?.referenceProofUrl ?? currentSlide?.url ?? imageUrl;
   const isSm = size === 'sm';
   const shapeStyle = getShapePreviewStyle(shapeMask);
 

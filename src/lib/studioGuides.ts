@@ -19,6 +19,7 @@ import {
   type DiaryMaterialColor,
   type DieCutShapeType,
   type EnvelopeSide,
+  type MockupTransformState,
   type MonoCartonMode,
   type PxBox,
   type StudioMarginGeometry,
@@ -30,6 +31,8 @@ export type TaggedFabricObject = FabricObject & {
   isShapeOverlay?: boolean;
   isButterPaperTileGroup?: boolean;
   isMockupBackdrop?: boolean;
+  isMockupImprintRect?: boolean;
+  isMockupImprintLabel?: boolean;
   isDieCutTrace?: boolean;
   isStarterSubtitle?: boolean;
 };
@@ -75,6 +78,8 @@ export function buildMarginAndStructuralOverlays(params: {
   dieCutShape?: DieCutShapeType;
   monoCartonMode?: MonoCartonMode;
   variantDimensions?: string | null;
+  mockupFaceRect?: PxBox | null;
+  mockupTransform?: MockupTransformState | null;
 }): TaggedFabricObject[] {
   const {
     canvasWidthPx,
@@ -89,6 +94,8 @@ export function buildMarginAndStructuralOverlays(params: {
     dieCutShape = 'none',
     monoCartonMode = 'mode-a',
     variantDimensions = null,
+    mockupFaceRect = null,
+    mockupTransform = null,
   } = params;
 
   const overlays: TaggedFabricObject[] = [];
@@ -101,6 +108,8 @@ export function buildMarginAndStructuralOverlays(params: {
     category,
     variantDimensions,
     monoCartonMode,
+    mockupFaceRect,
+    mockupTransform,
   });
 
   if (imprintBox) {
@@ -118,6 +127,7 @@ export function buildMarginAndStructuralOverlays(params: {
         ry: 4,
       })
     );
+    imprintRect.isMockupImprintRect = true;
     const imprintLabelText =
       category === 'Diary'
         ? 'IMPRINT SAFE AREA (40×80 mm)'
@@ -141,6 +151,7 @@ export function buildMarginAndStructuralOverlays(params: {
         backgroundColor: 'rgba(255,255,255,0.92)',
       })
     );
+    imprintLabel.isMockupImprintLabel = true;
     overlays.push(imprintRect, imprintLabel);
     return overlays;
   }
@@ -1534,7 +1545,10 @@ export function buildMockupBackdropGroup(params: {
       })
     );
   } else if (category === 'Carry Bag') {
-    const bagW = Math.round(canvasWidthPx * 0.72);
+    const bagW = Math.min(
+      Math.round(canvasWidthPx * 0.64),
+      Math.round(canvasHeightPx * 0.78)
+    );
     const bagH = Math.round(canvasHeightPx * 0.72);
     const bagLeft = Math.round((canvasWidthPx - bagW) / 2);
     const bagTop = Math.round(canvasHeightPx * 0.2);

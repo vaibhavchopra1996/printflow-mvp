@@ -107,7 +107,13 @@ export default function CartPage() {
                 item.exported_pages ??
                 ((
                   item.canvas_json as {
-                    exported_pages?: Array<{ id: string; label: string; url: string }>;
+                    exported_pages?: Array<{
+                      id: string;
+                      label: string;
+                      url: string;
+                      rawArtworkUrl?: string;
+                      referenceProofUrl?: string;
+                    }>;
                   } | null | undefined
                 )?.exported_pages ??
                   []);

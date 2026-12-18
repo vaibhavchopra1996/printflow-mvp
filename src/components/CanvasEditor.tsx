@@ -8,6 +8,7 @@ import {
   FabricObject,
   Group,
   IText,
+  Point,
   Polygon,
   Rect,
 } from 'fabric';
@@ -63,7 +64,9 @@ import {
   type DiaryMaterialColor,
   type DieCutShapeType,
   type EnvelopeSide,
+  type MockupTransformState,
   type MonoCartonMode,
+  type PxBox,
   type StudioPageSlot,
 } from '@/config/studioPresets';
 import {
@@ -84,11 +87,19 @@ export interface ExportedPageEntry {
   label: string;
   url: string;
   fileName: string;
+  rawArtworkUrl?: string;
+  rawArtworkFileName?: string;
+  referenceProofUrl?: string;
+  referenceProofFileName?: string;
 }
 
 export interface CanvasConfirmResult {
   designFileUrl: string;
   print_file_url: string;
+  rawArtworkUrl?: string;
+  rawArtworkFileName?: string;
+  referenceProofUrl?: string;
+  referenceProofFileName?: string;
   designFileName: string;
   previewThumbnailUrl: string;
   canvasJson: Record<string, unknown>;
@@ -223,6 +234,104 @@ function applyTouchControls(obj: FabricObject, lockUniform = false): void {
       bl: true,
       br: true,
     });
+  }
+}
+
+function extractAdminFaceRectAt100(
+  shapeImg: FabricImage,
+  canvasWidthPx: number,
+  canvasHeightPx: number,
+  fitScale: number
+): PxBox | null {
+  const imgW = shapeImg.width || canvasWidthPx;
+  const imgH = shapeImg.height || canvasHeightPx;
+  const renderedW = imgW * fitScale;
+  const renderedH = imgH * fitScale;
+  const imgLeft = canvasWidthPx / 2 - renderedW / 2;
+  const imgTop = canvasHeightPx / 2 - renderedH / 2;
+
+  try {
+    const el = shapeImg.getElement();
+    if (!el) return null;
+    const sampleMax = 160;
+    const ratio = Math.min(sampleMax / imgW, sampleMax / imgH, 1);
+    const sw = Math.max(8, Math.round(imgW * ratio));
+    const sh = Math.max(8, Math.round(imgH * ratio));
+    const offscreen = document.createElement('canvas');
+    offscreen.width = sw;
+    offscreen.height = sh;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(el, 0, 0, sw, sh);
+    const { data } = ctx.getImageData(0, 0, sw, sh);
+
+    const cornerOffsets = [
+      0,
+      (sw - 1) * 4,
+      (sh - 1) * sw * 4,
+      ((sh - 1) * sw + (sw - 1)) * 4,
+    ];
+    const hasTransparentCorners = cornerOffsets.some(
+      (idx) => (data[idx + 3] ?? 255) < 24
+    );
+    const hasWhiteCorners =
+      !hasTransparentCorners &&
+      cornerOffsets.every(
+        (idx) =>
+          (data[idx] ?? 0) > 240 &&
+          (data[idx + 1] ?? 0) > 240 &&
+          (data[idx + 2] ?? 0) > 240
+      );
+
+    let minX = sw;
+    let maxX = -1;
+    let minY = sh;
+    let maxY = -1;
+
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const i = (y * sw + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const a = data[i + 3];
+        const isForeground = hasTransparentCorners
+          ? a >= 24
+          : hasWhiteCorners
+          ? r < 240 || g < 240 || b < 240
+          : true;
+        if (isForeground) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX <= minX || maxY <= minY) return null;
+    const minXNorm = minX / sw;
+    const maxXNorm = (maxX + 1) / sw;
+    const minYNorm = minY / sh;
+    const maxYNorm = (maxY + 1) / sh;
+
+    if (maxXNorm - minXNorm < 0.12 || maxYNorm - minYNorm < 0.12) {
+      return null;
+    }
+
+    return {
+      left: Math.round(imgLeft + minXNorm * renderedW),
+      top: Math.round(imgTop + minYNorm * renderedH),
+      width: Math.round((maxXNorm - minXNorm) * renderedW),
+      height: Math.round((maxYNorm - minYNorm) * renderedH),
+    };
+  } catch {
+    return {
+      left: Math.round(imgLeft + renderedW * 0.1),
+      top: Math.round(imgTop + renderedH * 0.06),
+      width: Math.round(renderedW * 0.8),
+      height: Math.round(renderedH * 0.88),
+    };
   }
 }
 
@@ -370,12 +479,26 @@ export default function CanvasEditor({
   const butterSourceObjRef = useRef<FabricObject | null>(null);
   const uploadedPngForCutlineRef = useRef<FabricImage | null>(null);
   const shapeBaseScaleRef = useRef<number>(1);
+  const adminFaceBoundsAt100Ref = useRef<PxBox | null>(null);
+  const mockupTransformRef = useRef<MockupTransformState>({
+    centerX: canvasWidthPx / 2,
+    centerY: canvasHeightPx / 2,
+    scaleRatio: 1,
+  });
+  const prevLiveMockupRef = useRef<{
+    left: number;
+    top: number;
+    scale: number;
+  } | null>(null);
+  const canvasZoomPctRef = useRef<number>(100);
+  const updateResponsiveScaleRef = useRef<(() => void) | null>(null);
   const showShapeGuideRef = useRef<boolean>(true);
   const showMarginGuidesRef = useRef<boolean>(true);
   const includeMockupProofRef = useRef<boolean>(include_template_in_export ?? true);
   const mockupScalePctRef = useRef<number>(100);
   const isEditingMockupRef = useRef<boolean>(false);
   const isInitializingRef = useRef<boolean>(false);
+  const isRebuildingOverlaysRef = useRef<boolean>(false);
   const starterObjectsRef = useRef<IText[]>([]);
   const hasUserEditedRef = useRef<boolean>(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -389,6 +512,7 @@ export default function CanvasEditor({
   );
   const [shapeLoaded, setShapeLoaded] = useState(false);
   const [mockupScalePct, setMockupScalePct] = useState(100);
+  const [canvasZoomPct, setCanvasZoomPct] = useState(100);
   const [isEditingMockup, setIsEditingMockup] = useState(false);
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState('Inter');
@@ -636,6 +760,8 @@ export default function CanvasEditor({
       category: productCategory,
       variantDimensions,
       monoCartonMode,
+      mockupFaceRect: hasAdminTemplatePng ? adminFaceBoundsAt100Ref.current : null,
+      mockupTransform: mockupTransformRef.current,
     });
     if (imprintBox) {
       return {
@@ -696,6 +822,8 @@ export default function CanvasEditor({
       category: productCategory,
       variantDimensions,
       monoCartonMode,
+      mockupFaceRect: hasAdminTemplatePng ? adminFaceBoundsAt100Ref.current : null,
+      mockupTransform: mockupTransformRef.current,
     });
     if (imprintBox) {
       return {
@@ -858,9 +986,105 @@ export default function CanvasEditor({
     const safeBase = baseScale || 1;
     const avgScale =
       ((target.scaleX ?? safeBase) + (target.scaleY ?? safeBase)) / 2;
-    const pct = Math.max(30, Math.min(150, Math.round((avgScale / safeBase) * 100)));
+    const pct = Math.max(50, Math.min(300, Math.round((avgScale / safeBase) * 100)));
     setMockupScalePct(pct);
     mockupScalePctRef.current = pct;
+    mockupTransformRef.current = {
+      centerX: target.left ?? canvasWidthPx / 2,
+      centerY: target.top ?? canvasHeightPx / 2,
+      scaleRatio: safeBase > 0 ? avgScale / safeBase : 1,
+    };
+  }
+
+  function syncImprintAndUsersWithMockup(
+    canvas: Canvas,
+    targetObj: FabricObject,
+    baseScale: number,
+    explicitPct?: number
+  ) {
+    const safeBase = baseScale || 1;
+    const nextLeft = targetObj.left ?? canvasWidthPx / 2;
+    const nextTop = targetObj.top ?? canvasHeightPx / 2;
+    const nextScale =
+      ((targetObj.scaleX ?? safeBase) + (targetObj.scaleY ?? safeBase)) / 2;
+    const prev = prevLiveMockupRef.current ?? {
+      left: canvasWidthPx / 2,
+      top: canvasHeightPx / 2,
+      scale: safeBase,
+    };
+    const scaleRatio = prev.scale > 0 ? nextScale / prev.scale : 1;
+
+    mockupTransformRef.current = {
+      centerX: nextLeft,
+      centerY: nextTop,
+      scaleRatio: nextScale / safeBase,
+    };
+
+    if (
+      Math.abs(nextLeft - prev.left) > 0.01 ||
+      Math.abs(nextTop - prev.top) > 0.01 ||
+      Math.abs(scaleRatio - 1) > 0.0005
+    ) {
+      canvas.getObjects().forEach((obj) => {
+        if (isNonUserCanvasObject(obj)) return;
+        const center = obj.getCenterPoint();
+        const relX = center.x - prev.left;
+        const relY = center.y - prev.top;
+        const newCx = nextLeft + relX * scaleRatio;
+        const newCy = nextTop + relY * scaleRatio;
+        obj.setPositionByOrigin(new Point(newCx, newCy), 'center', 'center');
+        if (Math.abs(scaleRatio - 1) > 0.0005) {
+          obj.set({
+            scaleX: (obj.scaleX ?? 1) * scaleRatio,
+            scaleY: (obj.scaleY ?? 1) * scaleRatio,
+          });
+        }
+        obj.setCoords();
+      });
+    }
+
+    const nextImprint = computeMockupImprintBoxPx({
+      canvasWidthPx,
+      canvasHeightPx,
+      category: productCategory,
+      variantDimensions,
+      monoCartonMode,
+      mockupFaceRect: hasAdminTemplatePng ? adminFaceBoundsAt100Ref.current : null,
+      mockupTransform: mockupTransformRef.current,
+    });
+    if (nextImprint) {
+      studioOverlaysRef.current.forEach((ov) => {
+        if (ov.isMockupImprintRect) {
+          ov.set({
+            left: nextImprint.left,
+            top: nextImprint.top,
+            width: nextImprint.width,
+            height: nextImprint.height,
+            scaleX: 1,
+            scaleY: 1,
+          });
+          ov.setCoords();
+        } else if (ov.isMockupImprintLabel) {
+          ov.set({
+            left: nextImprint.left + nextImprint.width / 2,
+            top: Math.max(12, nextImprint.top - 12),
+          });
+          ov.setCoords();
+        }
+      });
+    }
+
+    prevLiveMockupRef.current = {
+      left: nextLeft,
+      top: nextTop,
+      scale: nextScale,
+    };
+    const nextPct =
+      typeof explicitPct === 'number'
+        ? explicitPct
+        : Math.max(50, Math.min(300, Math.round((nextScale / safeBase) * 100)));
+    setMockupScalePct(nextPct);
+    mockupScalePctRef.current = nextPct;
   }
 
   const keepBleedGuideOnTop = useCallback((canvas: Canvas) => {
@@ -902,6 +1126,14 @@ export default function CanvasEditor({
     const targetObj = activeMockup.obj;
 
     if (enabled) {
+      prevLiveMockupRef.current = {
+        left: targetObj.left ?? canvasWidthPx / 2,
+        top: targetObj.top ?? canvasHeightPx / 2,
+        scale:
+          ((targetObj.scaleX ?? activeMockup.baseScale) +
+            (targetObj.scaleY ?? activeMockup.baseScale)) /
+          2,
+      };
       applyTouchControls(targetObj, true);
       targetObj.set({
         selectable: true,
@@ -969,39 +1201,49 @@ export default function CanvasEditor({
 
   const rebuildStudioOverlays = useCallback(
     (canvas: Canvas) => {
-      studioOverlaysRef.current.forEach((old) => {
-        if (canvas.contains(old) && !(old as TaggedFabricObject).isDieCutTrace) {
-          canvas.remove(old);
-        }
-      });
+      isRebuildingOverlaysRef.current = true;
+      try {
+        canvas.getObjects().forEach((old) => {
+          const tagged = old as TaggedFabricObject;
+          if (tagged.isStudioOverlay && !tagged.isDieCutTrace) {
+            canvas.remove(old);
+          }
+        });
 
-      const existingCutTraces = studioOverlaysRef.current.filter(
-        (o) => (o as TaggedFabricObject).isDieCutTrace && canvas.contains(o)
-      );
+        const existingCutTraces = studioOverlaysRef.current.filter(
+          (o) => (o as TaggedFabricObject).isDieCutTrace && canvas.contains(o)
+        );
 
-      const overlays = buildMarginAndStructuralOverlays({
-        canvasWidthPx,
-        canvasHeightPx,
-        category: productCategory,
-        geometry: marginGeometry,
-        brochureFold,
-        brochureSide,
-        envelopeSide,
-        calendarLeaf,
-        catalogueIsSpread: Boolean(activePage?.isSpread),
-        dieCutShape,
-        monoCartonMode,
-        variantDimensions,
-      });
+        const overlays = buildMarginAndStructuralOverlays({
+          canvasWidthPx,
+          canvasHeightPx,
+          category: productCategory,
+          geometry: marginGeometry,
+          brochureFold,
+          brochureSide,
+          envelopeSide,
+          calendarLeaf,
+          catalogueIsSpread: Boolean(activePage?.isSpread),
+          dieCutShape,
+          monoCartonMode,
+          variantDimensions,
+          mockupFaceRect: hasAdminTemplatePng
+            ? adminFaceBoundsAt100Ref.current
+            : null,
+          mockupTransform: mockupTransformRef.current,
+        });
 
-      overlays.forEach((overlay) => {
-        overlay.set('visible', showMarginGuidesRef.current);
-        canvas.add(overlay);
-      });
+        overlays.forEach((overlay) => {
+          overlay.set('visible', showMarginGuidesRef.current);
+          canvas.add(overlay);
+        });
 
-      studioOverlaysRef.current = [...overlays, ...existingCutTraces];
-      keepBleedGuideOnTop(canvas);
-      canvas.requestRenderAll();
+        studioOverlaysRef.current = [...overlays, ...existingCutTraces];
+        keepBleedGuideOnTop(canvas);
+        canvas.requestRenderAll();
+      } finally {
+        isRebuildingOverlaysRef.current = false;
+      }
     },
     [
       activePage?.isSpread,
@@ -1012,6 +1254,7 @@ export default function CanvasEditor({
       canvasWidthPx,
       dieCutShape,
       envelopeSide,
+      hasAdminTemplatePng,
       keepBleedGuideOnTop,
       marginGeometry,
       monoCartonMode,
@@ -1049,13 +1292,23 @@ export default function CanvasEditor({
             hasAdminTemplate: hasAdminTemplatePng,
           });
       if (backdrop) {
-        const currentScale = mockupScalePctRef.current / 100;
-        if (currentScale !== 1) {
-          backdrop.set({ scaleX: currentScale, scaleY: currentScale });
-          backdrop.setCoords();
-        }
+        const currentTransform = mockupTransformRef.current;
+        backdrop.set({
+          left: currentTransform.centerX,
+          top: currentTransform.centerY,
+          originX: 'center',
+          originY: 'center',
+          scaleX: currentTransform.scaleRatio,
+          scaleY: currentTransform.scaleRatio,
+        });
+        backdrop.setCoords();
         canvas.add(backdrop);
         mockupBackdropRef.current = backdrop;
+        prevLiveMockupRef.current = {
+          left: currentTransform.centerX,
+          top: currentTransform.centerY,
+          scale: currentTransform.scaleRatio,
+        };
       } else {
         mockupBackdropRef.current = null;
       }
@@ -1615,15 +1868,46 @@ export default function CanvasEditor({
         canvas.add(shapeImg);
         shapeImg.setCoords();
 
+        adminFaceBoundsAt100Ref.current = extractAdminFaceRectAt100(
+          shapeImg,
+          canvasWidthPx,
+          canvasHeightPx,
+          fitScale
+        );
+        mockupTransformRef.current = {
+          centerX: shapeImg.left ?? canvasWidthPx / 2,
+          centerY: shapeImg.top ?? canvasHeightPx / 2,
+          scaleRatio: initialScale / fitScale,
+        };
+        prevLiveMockupRef.current = {
+          left: shapeImg.left ?? canvasWidthPx / 2,
+          top: shapeImg.top ?? canvasHeightPx / 2,
+          scale: initialScale,
+        };
+
+        if (isMockupMode) {
+          rebuildStudioOverlays(canvas);
+        }
+
         const bounds = getPrintableBounds(canvas);
-        if (!hasUserEditedRef.current && starterObjectsRef.current.length === 2) {
-          const [titleObj, subtitleObj] = starterObjectsRef.current;
-          if (canvas.contains(titleObj)) {
-            fitObjectInsideBounds(titleObj, bounds, 0.8, 0.35, 0.42);
-          }
-          if (canvas.contains(subtitleObj)) {
-            fitObjectInsideBounds(subtitleObj, bounds, 0.8, 0.25, 0.58);
-          }
+        if (!hasUserEditedRef.current && starterObjectsRef.current.length > 0) {
+          starterObjectsRef.current.forEach((obj, idx) => {
+            if (canvas.contains(obj)) {
+              const yRatio =
+                starterObjectsRef.current.length === 2
+                  ? idx === 0
+                    ? 0.42
+                    : 0.58
+                  : 0.25 + idx * 0.25;
+              fitObjectInsideBounds(
+                obj,
+                bounds,
+                0.82,
+                idx === 0 ? 0.34 : 0.24,
+                yRatio
+              );
+            }
+          });
         }
         clampAllUserObjectsToBounds(canvas);
         keepBleedGuideOnTop(canvas);
@@ -1711,13 +1995,14 @@ export default function CanvasEditor({
       const horizontalPadding = window.innerWidth >= 640 ? 32 : 16;
       const availableWidth = Math.max(200, wrapper.clientWidth - horizontalPadding);
       const maxHeight = 620;
-      const scale = Math.min(
+      const baseScale = Math.min(
         availableWidth / canvasWidthPx,
         maxHeight / canvasHeightPx,
         1.15
       );
-      const displayWidth = Math.round(canvasWidthPx * scale);
-      const displayHeight = Math.round(canvasHeightPx * scale);
+      const zoomedScale = baseScale * (canvasZoomPctRef.current / 100);
+      const displayWidth = Math.round(canvasWidthPx * zoomedScale);
+      const displayHeight = Math.round(canvasHeightPx * zoomedScale);
 
       canvas.setDimensions(
         { width: `${displayWidth}px`, height: `${displayHeight}px` },
@@ -1725,6 +2010,7 @@ export default function CanvasEditor({
       );
       canvas.calcOffset();
     };
+    updateResponsiveScaleRef.current = updateResponsiveScale;
 
     updateResponsiveScale();
     const resizeObserver = new ResizeObserver(updateResponsiveScale);
@@ -1741,7 +2027,7 @@ export default function CanvasEditor({
       if (!target) return;
       const activeMockup = getActiveMockupLayer(canvas);
       if (activeMockup && target === activeMockup.obj) {
-        clampAllUserObjectsToBounds(canvas);
+        syncImprintAndUsersWithMockup(canvas, target, activeMockup.baseScale);
         keepBleedGuideOnTop(canvas);
         return;
       }
@@ -1758,8 +2044,8 @@ export default function CanvasEditor({
         const avgScale =
           ((target.scaleX ?? baseScale) + (target.scaleY ?? baseScale)) / 2;
         const clampedScale = Math.max(
-          baseScale * 0.3,
-          Math.min(baseScale * 1.5, avgScale)
+          baseScale * 0.5,
+          Math.min(baseScale * 3.0, avgScale)
         );
         target.set({
           scaleX: clampedScale,
@@ -1768,13 +2054,10 @@ export default function CanvasEditor({
         target.setCoords();
 
         const pct = Math.max(
-          30,
-          Math.min(150, Math.round((clampedScale / baseScale) * 100))
+          50,
+          Math.min(300, Math.round((clampedScale / baseScale) * 100))
         );
-        setMockupScalePct(pct);
-        mockupScalePctRef.current = pct;
-
-        clampAllUserObjectsToBounds(canvas);
+        syncImprintAndUsersWithMockup(canvas, target, baseScale, pct);
         keepBleedGuideOnTop(canvas);
         return;
       }
@@ -1803,17 +2086,32 @@ export default function CanvasEditor({
       syncSelectionState(canvas);
     };
     const handleModified = (e?: { target?: FabricObject }) => {
-      if (isInitializingRef.current) return;
-      if (e?.target && !isNonUserCanvasObject(e.target)) {
+      if (isInitializingRef.current || isRebuildingOverlaysRef.current) return;
+      const target = e?.target;
+      const activeMockup = getActiveMockupLayer(canvas);
+      const isMockupTarget = Boolean(
+        activeMockup && target && target === activeMockup.obj
+      );
+
+      if (target && isNonUserCanvasObject(target) && !isMockupTarget) {
+        return;
+      }
+
+      if (target && !isNonUserCanvasObject(target)) {
         hasUserEditedRef.current = true;
-        clampObjectToBounds(e.target, getInteractiveClampBounds(canvas));
+        clampObjectToBounds(target, getInteractiveClampBounds(canvas));
       }
       syncSelectionState(canvas);
       evaluateCanvasDpiAndPreflight(canvas);
-      const activeMockup = getActiveMockupLayer(canvas);
-      if (isEditingMockupRef.current && activeMockup) {
-        syncMockupScaleFromOverlay(activeMockup.obj, activeMockup.baseScale);
+
+      if (isMockupTarget && activeMockup) {
+        syncImprintAndUsersWithMockup(
+          canvas,
+          activeMockup.obj,
+          activeMockup.baseScale
+        );
         clampAllUserObjectsToBounds(canvas);
+        rebuildStudioOverlays(canvas);
       }
       keepBleedGuideOnTop(canvas);
     };
@@ -2442,7 +2740,7 @@ export default function CanvasEditor({
   }
 
   function handleMockupScaleChange(nextPct: number, recenter = false) {
-    const clamped = Math.max(30, Math.min(150, nextPct));
+    const clamped = Math.max(50, Math.min(300, nextPct));
     setMockupScalePct(clamped);
     mockupScalePctRef.current = clamped;
 
@@ -2451,6 +2749,17 @@ export default function CanvasEditor({
     if (!canvas || !activeMockup) return;
 
     const targetObj = activeMockup.obj;
+    if (!prevLiveMockupRef.current) {
+      prevLiveMockupRef.current = {
+        left: targetObj.left ?? canvasWidthPx / 2,
+        top: targetObj.top ?? canvasHeightPx / 2,
+        scale:
+          ((targetObj.scaleX ?? activeMockup.baseScale) +
+            (targetObj.scaleY ?? activeMockup.baseScale)) /
+          2,
+      };
+    }
+
     const nextScale = activeMockup.baseScale * (clamped / 100);
     targetObj.set({
       ...(recenter
@@ -2462,9 +2771,18 @@ export default function CanvasEditor({
       scaleY: nextScale,
     });
     targetObj.setCoords();
+    syncImprintAndUsersWithMockup(canvas, targetObj, activeMockup.baseScale, clamped);
+    rebuildStudioOverlays(canvas);
     clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
+  }
+
+  function handleCanvasZoomChange(nextPct: number) {
+    const clamped = Math.max(50, Math.min(250, Math.round(nextPct)));
+    canvasZoomPctRef.current = clamped;
+    setCanvasZoomPct(clamped);
+    updateResponsiveScaleRef.current?.();
   }
 
   function applyButterPaperTilePattern(
@@ -2624,6 +2942,7 @@ export default function CanvasEditor({
     pagesRef.current = workingPages;
     setPages(workingPages);
 
+    const shouldDualExport = isMockupMode || hasAdminTemplatePng;
     const includeShapeInExport =
       include_template_in_export ??
       (isMockupMode
@@ -2635,6 +2954,7 @@ export default function CanvasEditor({
 
     const exportedPages: ExportedPageEntry[] = [];
     const hiddenPlaceholders: Array<{ obj: FabricObject; prevVisible: boolean }> = [];
+    const originalCanvasBg = canvas.backgroundColor;
 
     try {
       canvas.discardActiveObject();
@@ -2642,15 +2962,16 @@ export default function CanvasEditor({
 
       for (let i = 0; i < workingPages.length; i++) {
         const pageSlot = workingPages[i];
-        const progressPrefix =
+        const pageTag =
           workingPages.length > 1
-            ? `Exporting page ${i + 1} of ${workingPages.length} (${pageSlot.label})...`
-            : 'Exporting 3x PNG & Saving...';
-        setExportProgressText(progressPrefix);
+            ? `page ${i + 1} of ${workingPages.length} (${pageSlot.label})`
+            : '';
 
         if (workingPages.length > 1) {
           await loadPageOntoCanvas(canvas, pageSlot);
         }
+
+        const pageBg = canvas.backgroundColor;
 
         // Hide all non-printing studio overlays & unedited placeholder objects (Module 11)
         studioOverlaysRef.current.forEach((overlay) => {
@@ -2664,80 +2985,228 @@ export default function CanvasEditor({
           }
         });
 
-        // Respect include_template_in_export for both shapeOverlay & mockupBackdrop
-        if (shapeOverlay) {
-          shapeOverlay.set({
-            excludeFromExport: !includeShapeInExport,
-            visible: includeShapeInExport,
-          });
-          if (includeShapeInExport) {
-            canvas.sendObjectToBack(shapeOverlay);
+        const ts = Date.now();
+        const pageSuffix = workingPages.length > 1 ? `-${pageSlot.id}` : '';
+
+        if (shouldDualExport) {
+          // PASS 1: Raw Artwork ONLY (customer text/logos, no bag/diary/template backdrop, no guides)
+          const rawProgress = pageTag
+            ? `Exporting ${pageTag} — Raw Artwork...`
+            : 'Exporting Raw Artwork 3x PNG...';
+          setExportProgressText(rawProgress);
+
+          if (shapeOverlay) {
+            shapeOverlay.set({ excludeFromExport: true, visible: false });
           }
-        }
-        if (mockupBackdropRef.current) {
-          mockupBackdropRef.current.set({
-            excludeFromExport: !includeMockupInExport,
-            visible: includeMockupInExport,
+          if (mockupBackdropRef.current) {
+            mockupBackdropRef.current.set({
+              excludeFromExport: true,
+              visible: false,
+            });
+          }
+          if (
+            isMockupMode &&
+            (typeof pageBg !== 'string' ||
+              pageBg.toLowerCase() === '#ffffff' ||
+              pageBg.toLowerCase() === '#fff')
+          ) {
+            canvas.backgroundColor = '';
+          }
+
+          canvas.requestRenderAll();
+          canvas.renderAll();
+
+          const rawBlob = await canvas.toBlob({
+            format: 'png',
+            multiplier: 3,
+            quality: 1,
+            filter: (obj) => {
+              const tagged = obj as SchemaBoundObject;
+              if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+              if (tagged.isPlaceholder && !tagged.isEdited) return false;
+              if (obj === shapeOverlay || tagged.isShapeOverlay) return false;
+              if (tagged.isMockupBackdrop) return false;
+              return true;
+            },
           });
-        }
 
-        canvas.requestRenderAll();
-        canvas.renderAll();
-
-        const blob = await canvas.toBlob({
-          format: 'png',
-          multiplier: 3,
-          quality: 1,
-          filter: (obj) => {
-            const tagged = obj as SchemaBoundObject;
-            if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
-            if (tagged.isPlaceholder && !tagged.isEdited) return false;
-            if (obj === shapeOverlay && !includeShapeInExport) return false;
-            if (tagged.isMockupBackdrop && !includeMockupInExport) return false;
-            return true;
-          },
-        });
-
-        if (!blob) {
-          throw new Error(`Failed to generate 3x PNG export for ${pageSlot.label}.`);
-        }
-
-        const fileName =
-          workingPages.length > 1
-            ? `${productSlug}-${pageSlot.id}-${Date.now()}.png`
-            : `${productSlug}-studio-${Date.now()}.png`;
-
-        const publicUrl = await uploadBlobWithRetry(
-          {
-            folder: 'studio',
-            productSlug,
-            fileName,
-            blob,
-            contentType: 'image/png',
-          },
-          (retryNum) => {
-            setExportProgressText(
-              `${progressPrefix} (retry ${retryNum}/${MAX_UPLOAD_RETRIES})`
+          if (!rawBlob) {
+            throw new Error(
+              `Failed to generate Raw Artwork 3x PNG for ${pageSlot.label}.`
             );
           }
-        );
 
-        exportedPages.push({
-          id: pageSlot.id,
-          label: pageSlot.label,
-          url: publicUrl,
-          fileName,
-        });
+          const rawFileName = `${productSlug}${pageSuffix}-raw-artwork-${ts}.png`;
+          const rawArtworkUrl = await uploadBlobWithRetry(
+            {
+              folder: 'studio',
+              productSlug,
+              fileName: rawFileName,
+              blob: rawBlob,
+              contentType: 'image/png',
+            },
+            (retryNum) => {
+              setExportProgressText(
+                `${rawProgress} (retry ${retryNum}/${MAX_UPLOAD_RETRIES})`
+              );
+            }
+          );
 
-        workingPages = workingPages.map((p) =>
-          p.id === pageSlot.id ? { ...p, exportedPngUrl: publicUrl } : p
-        );
+          // PASS 2: Mockup Reference Proof (customer artwork merged with active admin PNG or fallback mockup, no guides)
+          const proofProgress = pageTag
+            ? `Exporting ${pageTag} — Mockup Proof...`
+            : 'Exporting Mockup Reference Proof 3x PNG...';
+          setExportProgressText(proofProgress);
+
+          canvas.backgroundColor = pageBg;
+          if (hasAdminTemplatePng && shapeOverlay) {
+            shapeOverlay.set({ excludeFromExport: false, visible: true });
+            canvas.sendObjectToBack(shapeOverlay);
+          } else if (mockupBackdropRef.current) {
+            mockupBackdropRef.current.set({
+              excludeFromExport: false,
+              visible: true,
+            });
+            canvas.sendObjectToBack(mockupBackdropRef.current);
+          }
+
+          canvas.requestRenderAll();
+          canvas.renderAll();
+
+          const proofBlob = await canvas.toBlob({
+            format: 'png',
+            multiplier: 3,
+            quality: 1,
+            filter: (obj) => {
+              const tagged = obj as SchemaBoundObject;
+              if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+              if (tagged.isPlaceholder && !tagged.isEdited) return false;
+              return true;
+            },
+          });
+
+          if (!proofBlob) {
+            throw new Error(
+              `Failed to generate Mockup Reference Proof 3x PNG for ${pageSlot.label}.`
+            );
+          }
+
+          const proofFileName = `${productSlug}${pageSuffix}-reference-proof-${ts}.png`;
+          const referenceProofUrl = await uploadBlobWithRetry(
+            {
+              folder: 'studio',
+              productSlug,
+              fileName: proofFileName,
+              blob: proofBlob,
+              contentType: 'image/png',
+            },
+            (retryNum) => {
+              setExportProgressText(
+                `${proofProgress} (retry ${retryNum}/${MAX_UPLOAD_RETRIES})`
+              );
+            }
+          );
+
+          exportedPages.push({
+            id: pageSlot.id,
+            label: pageSlot.label,
+            url: rawArtworkUrl,
+            fileName: rawFileName,
+            rawArtworkUrl,
+            rawArtworkFileName: rawFileName,
+            referenceProofUrl,
+            referenceProofFileName: proofFileName,
+          });
+
+          workingPages = workingPages.map((p) =>
+            p.id === pageSlot.id ? { ...p, exportedPngUrl: rawArtworkUrl } : p
+          );
+        } else {
+          // Flat Print Categories: Single clean 3x PNG export per side/page
+          const progressPrefix = pageTag
+            ? `Exporting ${pageTag}...`
+            : 'Exporting 3x PNG & Saving...';
+          setExportProgressText(progressPrefix);
+
+          if (shapeOverlay) {
+            shapeOverlay.set({
+              excludeFromExport: !includeShapeInExport,
+              visible: includeShapeInExport,
+            });
+            if (includeShapeInExport) {
+              canvas.sendObjectToBack(shapeOverlay);
+            }
+          }
+          if (mockupBackdropRef.current) {
+            mockupBackdropRef.current.set({
+              excludeFromExport: !includeMockupInExport,
+              visible: includeMockupInExport,
+            });
+          }
+
+          canvas.requestRenderAll();
+          canvas.renderAll();
+
+          const blob = await canvas.toBlob({
+            format: 'png',
+            multiplier: 3,
+            quality: 1,
+            filter: (obj) => {
+              const tagged = obj as SchemaBoundObject;
+              if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+              if (tagged.isPlaceholder && !tagged.isEdited) return false;
+              if (obj === shapeOverlay && !includeShapeInExport) return false;
+              if (tagged.isMockupBackdrop && !includeMockupInExport) return false;
+              return true;
+            },
+          });
+
+          if (!blob) {
+            throw new Error(`Failed to generate 3x PNG export for ${pageSlot.label}.`);
+          }
+
+          const fileName =
+            workingPages.length > 1
+              ? `${productSlug}-${pageSlot.id}-${ts}.png`
+              : `${productSlug}-studio-${ts}.png`;
+
+          const publicUrl = await uploadBlobWithRetry(
+            {
+              folder: 'studio',
+              productSlug,
+              fileName,
+              blob,
+              contentType: 'image/png',
+            },
+            (retryNum) => {
+              setExportProgressText(
+                `${progressPrefix} (retry ${retryNum}/${MAX_UPLOAD_RETRIES})`
+              );
+            }
+          );
+
+          exportedPages.push({
+            id: pageSlot.id,
+            label: pageSlot.label,
+            url: publicUrl,
+            fileName,
+          });
+
+          workingPages = workingPages.map((p) =>
+            p.id === pageSlot.id ? { ...p, exportedPngUrl: publicUrl } : p
+          );
+        }
       }
 
       setPages(workingPages);
       pagesRef.current = workingPages;
 
       const primaryExport = exportedPages[0];
+      const primaryRawUrl = primaryExport.rawArtworkUrl ?? primaryExport.url;
+      const primaryRawFileName =
+        primaryExport.rawArtworkFileName ?? primaryExport.fileName;
+      const primaryProofUrl = primaryExport.referenceProofUrl ?? primaryExport.url;
+      const primaryProofFileName = primaryExport.referenceProofFileName;
       const primaryJson =
         workingPages[0]?.fabricJson ?? serializeUserObjectsToJson(canvas);
       const cleanCanvasJson: Record<string, unknown> = {
@@ -2753,23 +3222,39 @@ export default function CanvasEditor({
           exportedPngUrl: p.exportedPngUrl,
         })),
         exported_pages: exportedPages,
+        ...(shouldDualExport
+          ? {
+              raw_artwork_url: primaryRawUrl,
+              raw_artwork_file_name: primaryRawFileName,
+              reference_proof_url: primaryProofUrl,
+              reference_proof_file_name: primaryProofFileName,
+            }
+          : {}),
         shape_mask: dieCutShape,
       };
 
       useCartStore.getState().setLatestStudioExport({
         product_slug: productSlug,
-        print_file_url: primaryExport.url,
-        design_file_name: primaryExport.fileName,
+        print_file_url: primaryRawUrl,
+        design_file_name: primaryRawFileName,
         canvas_json: cleanCanvasJson,
         updated_at: Date.now(),
       });
 
-      setConfirmedUrl(primaryExport.url);
+      setConfirmedUrl(primaryProofUrl);
       onDesignConfirmed({
-        designFileUrl: primaryExport.url,
-        print_file_url: primaryExport.url,
-        designFileName: primaryExport.fileName,
-        previewThumbnailUrl: primaryExport.url,
+        designFileUrl: primaryRawUrl,
+        print_file_url: primaryRawUrl,
+        ...(shouldDualExport
+          ? {
+              rawArtworkUrl: primaryRawUrl,
+              rawArtworkFileName: primaryRawFileName,
+              referenceProofUrl: primaryProofUrl,
+              referenceProofFileName: primaryProofFileName,
+            }
+          : {}),
+        designFileName: primaryRawFileName,
+        previewThumbnailUrl: primaryProofUrl,
         canvasJson: cleanCanvasJson,
         canvas_json: cleanCanvasJson,
         exportedPages,
@@ -2783,6 +3268,7 @@ export default function CanvasEditor({
           : 'Failed to export and upload design. Please retry.'
       );
     } finally {
+      canvas.backgroundColor = originalCanvasBg;
       hiddenPlaceholders.forEach(({ obj, prevVisible }) => {
         if (canvas.contains(obj)) obj.set('visible', prevVisible);
       });
@@ -3105,7 +3591,7 @@ export default function CanvasEditor({
               <button
                 type="button"
                 onClick={() => handleMockupScaleChange(mockupScalePct - 10)}
-                disabled={mockupScalePct <= 30}
+                disabled={mockupScalePct <= 50}
                 className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                 aria-label="Decrease mockup size"
               >
@@ -3117,7 +3603,7 @@ export default function CanvasEditor({
               <button
                 type="button"
                 onClick={() => handleMockupScaleChange(mockupScalePct + 10)}
-                disabled={mockupScalePct >= 150}
+                disabled={mockupScalePct >= 300}
                 className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                 aria-label="Increase mockup size"
               >
@@ -3150,7 +3636,7 @@ export default function CanvasEditor({
         <button
           type="button"
           onClick={handleClearCanvas}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 sm:ml-auto"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           <span>Clear</span>
@@ -3766,47 +4252,92 @@ export default function CanvasEditor({
 
         <div
           ref={wrapperRef}
-          className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
+          className="flex min-w-0 flex-1 flex-col items-center justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
         >
-          <div className="flex w-fit max-w-full justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto">
-            <canvas ref={canvasElRef} />
+          <div className="flex max-h-[660px] w-full max-w-full flex-1 items-center justify-center overflow-auto py-1">
+            <div
+              className={`flex w-fit justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md ${
+                canvasZoomPct <= 100
+                  ? 'max-w-full [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto'
+                  : 'shrink-0'
+              }`}
+            >
+              <canvas ref={canvasElRef} />
+            </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-3 px-2 text-center text-xs text-slate-600">
-            {!isMockupMode ? (
-              <>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-blue-600" />
-                  <span>
-                    Solid Blue:{' '}
-                    {marginGeometry.preset.bleedEqualsTrim
-                      ? 'Imprint Boundary (Bleed = Trim)'
-                      : `Trim / Bleed (${marginGeometry.trimWidthMm} × ${marginGeometry.trimHeightMm} mm)`}
+
+          <div className="mt-3 flex w-full flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {!isMockupMode ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-blue-600" />
+                    <span>
+                      Solid Blue:{' '}
+                      {marginGeometry.preset.bleedEqualsTrim
+                        ? 'Imprint Boundary (Bleed = Trim)'
+                        : `Trim / Bleed (${marginGeometry.trimWidthMm} × ${marginGeometry.trimHeightMm} mm)`}
+                    </span>
                   </span>
-                </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-green-600" />
+                    <span>Green Dashed: Safety Area</span>
+                  </span>
+                </>
+              ) : (
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-green-600" />
-                  <span>Green Dashed: Safety Area</span>
+                  <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-sky-400" />
+                  <span>Light-Blue Box: Clamped Imprint Area</span>
                 </span>
-              </>
-            ) : (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-sky-400" />
-                <span>Light-Blue Box: Clamped Imprint Area</span>
+              )}
+              {isBrochure && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-red-500" />
+                  <span>Red Dashed: Fold Lines ({brochureFold})</span>
+                </span>
+              )}
+              <span>
+                Export Resolution:{' '}
+                <strong>
+                  {canvasWidthPx * 3} &times; {canvasHeightPx * 3} px
+                </strong>{' '}
+                (3x)
               </span>
-            )}
-            {isBrochure && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-5 shrink-0 border-2 border-dashed border-red-500" />
-                <span>Red Dashed: Fold Lines ({brochureFold})</span>
-              </span>
-            )}
-            <span>
-              Export Resolution:{' '}
-              <strong>
-                {canvasWidthPx * 3} &times; {canvasHeightPx * 3} px
-              </strong>{' '}
-              (3x)
-            </span>
+            </div>
+
+            {/* Bottom-Right VistaPrint-style Canvas Zoom Control */}
+            <div
+              role="group"
+              aria-label="Canvas Zoom"
+              className="ml-auto inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2 py-1 shadow-sm"
+            >
+              <button
+                type="button"
+                onClick={() => handleCanvasZoomChange(canvasZoomPct - 25)}
+                disabled={canvasZoomPct <= 50}
+                className="rounded-full p-1 text-slate-700 transition hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Zoom out canvas"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCanvasZoomChange(100)}
+                title="Reset canvas zoom to 100%"
+                className="min-w-[3.25rem] rounded-full px-1.5 py-0.5 text-center text-xs font-bold tabular-nums text-slate-800 hover:bg-slate-100"
+              >
+                {canvasZoomPct}%
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCanvasZoomChange(canvasZoomPct + 25)}
+                disabled={canvasZoomPct >= 250}
+                className="rounded-full p-1 text-slate-700 transition hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Zoom in canvas"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 

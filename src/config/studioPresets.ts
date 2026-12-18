@@ -890,12 +890,20 @@ export function isMockupStudioCategory(
   return false;
 }
 
+export interface MockupTransformState {
+  centerX: number;
+  centerY: number;
+  scaleRatio: number;
+}
+
 export function computeMockupImprintBoxPx(params: {
   canvasWidthPx: number;
   canvasHeightPx: number;
   category?: string | null;
   variantDimensions?: string | null;
   monoCartonMode?: MonoCartonMode;
+  mockupFaceRect?: PxBox | null;
+  mockupTransform?: MockupTransformState | null;
 }): PxBox | null {
   const {
     canvasWidthPx,
@@ -903,50 +911,103 @@ export function computeMockupImprintBoxPx(params: {
     category,
     variantDimensions,
     monoCartonMode = 'mode-a',
+    mockupFaceRect = null,
+    mockupTransform = null,
   } = params;
 
+  let baseBox: PxBox | null = null;
+
   if (category === 'Diary') {
-    // Centered light-blue bounded imprint box matching 40x80 mm (1:2) aspect ratio
-    const boxH = Math.round(canvasHeightPx * 0.44);
-    const boxW = Math.min(Math.round(canvasWidthPx * 0.56), Math.round(boxH * 0.52));
-    return {
-      left: Math.round((canvasWidthPx - boxW) / 2),
-      top: Math.round((canvasHeightPx - boxH) / 2),
+    const padX = Math.round(canvasWidthPx * 0.08);
+    const padY = Math.round(canvasHeightPx * 0.06);
+    const face = mockupFaceRect ?? {
+      left: padX,
+      top: padY,
+      width: canvasWidthPx - padX * 2,
+      height: canvasHeightPx - padY * 2,
+    };
+    // Keep imprint centered inside PU cover face, clear of left spine and right elastic band
+    const innerLeft = face.left + face.width * 0.12;
+    const innerWidth = face.width * 0.74;
+    const boxH = Math.round(face.height * 0.44);
+    const boxW = Math.round(Math.min(innerWidth * 0.74, boxH * 0.52));
+    baseBox = {
+      left: Math.round(innerLeft + (innerWidth - boxW) / 2),
+      top: Math.round(face.top + (face.height - boxH) / 2),
       width: boxW,
       height: boxH,
     };
-  }
+  } else if (category === 'Carry Bag') {
+    // Bounded horizontal chest print box strictly inside the bag front face (~16-19% side margin)
+    const fallbackBagW = Math.min(
+      Math.round(canvasWidthPx * 0.64),
+      Math.round(canvasHeightPx * 0.78)
+    );
+    const fallbackBagH = Math.round(canvasHeightPx * 0.72);
+    const fallbackBagLeft = Math.round((canvasWidthPx - fallbackBagW) / 2);
+    const fallbackBagTop = Math.round(canvasHeightPx * 0.2);
 
-  if (category === 'Carry Bag') {
-    // Bounded horizontal chest print box: 45x170 mm Small or 115x220 mm Medium
+    const face = mockupFaceRect ?? {
+      left: fallbackBagLeft,
+      top: fallbackBagTop + Math.round(fallbackBagH * 0.08),
+      width: fallbackBagW,
+      height: Math.round(fallbackBagH * 0.82),
+    };
+
     const lower = (variantDimensions ?? '').toLowerCase();
     const isMedium = lower.includes('medium') || lower.includes('115');
-    const boxW = Math.round(canvasWidthPx * (isMedium ? 0.54 : 0.48));
+    const boxW = Math.round(face.width * (isMedium ? 0.68 : 0.62));
     const boxH = Math.round(
-      canvasHeightPx * (isMedium ? 0.28 : 0.17)
+      Math.min(face.height * (isMedium ? 0.28 : 0.18), boxW * (isMedium ? 0.56 : 0.34))
     );
-    return {
-      left: Math.round((canvasWidthPx - boxW) / 2),
-      top: Math.round(canvasHeightPx * 0.48 - boxH / 2),
+    baseBox = {
+      left: Math.round(face.left + (face.width - boxW) / 2),
+      top: Math.round(face.top + face.height * 0.55 - boxH / 2),
       width: boxW,
       height: boxH,
     };
-  }
-
-  if (
+  } else if (
     category === 'Mono Carton (Hamper Box, Burger Box, Sandwich Box, etc.)' &&
     monoCartonMode === 'mode-a'
   ) {
-    const boxW = Math.round(canvasWidthPx * 0.52);
-    const boxH = Math.round(canvasHeightPx * 0.34);
-    return {
-      left: Math.round((canvasWidthPx - boxW) / 2),
-      top: Math.round((canvasHeightPx - boxH) / 2),
+    const fallbackW = Math.round(canvasWidthPx * 0.76);
+    const fallbackH = Math.round(canvasHeightPx * 0.74);
+    const fallbackLeft = Math.round((canvasWidthPx - fallbackW) / 2);
+    const fallbackTop = Math.round((canvasHeightPx - fallbackH) / 2);
+    const face = mockupFaceRect ?? {
+      left: fallbackLeft,
+      top: fallbackTop + Math.round(fallbackH * 0.16),
+      width: fallbackW,
+      height: Math.round(fallbackH * 0.76),
+    };
+
+    const boxW = Math.round(face.width * 0.68);
+    const boxH = Math.round(face.height * 0.48);
+    baseBox = {
+      left: Math.round(face.left + (face.width - boxW) / 2),
+      top: Math.round(face.top + (face.height - boxH) / 2),
       width: boxW,
       height: boxH,
     };
   }
 
-  return null;
+  if (!baseBox) return null;
+  if (!mockupTransform) return baseBox;
+
+  const { centerX, centerY, scaleRatio } = mockupTransform;
+  const safeRatio = Math.max(0.25, scaleRatio);
+  const baseCx = baseBox.left + baseBox.width / 2;
+  const baseCy = baseBox.top + baseBox.height / 2;
+  const nextW = Math.max(20, Math.round(baseBox.width * safeRatio));
+  const nextH = Math.max(20, Math.round(baseBox.height * safeRatio));
+  const nextCx = centerX + (baseCx - canvasWidthPx / 2) * safeRatio;
+  const nextCy = centerY + (baseCy - canvasHeightPx / 2) * safeRatio;
+
+  return {
+    left: Math.round(nextCx - nextW / 2),
+    top: Math.round(nextCy - nextH / 2),
+    width: nextW,
+    height: nextH,
+  };
 }
 

@@ -51,6 +51,10 @@ interface StudioWorkspaceProps {
 interface ConfirmedDesignState {
   designFileUrl: string;
   designFileName: string;
+  rawArtworkUrl?: string;
+  rawArtworkFileName?: string;
+  referenceProofUrl?: string;
+  referenceProofFileName?: string;
   designSource: 'studio' | 'upload';
   previewThumbnailUrl: string | null;
   canvasJson: Record<string, unknown> | null;
@@ -224,6 +228,10 @@ export default function StudioWorkspace({
       quantity: pricing.quantity,
       design_file_url: confirmedDesign.designFileUrl,
       print_file_url: confirmedDesign.designFileUrl,
+      raw_artwork_url: confirmedDesign.rawArtworkUrl,
+      raw_artwork_file_name: confirmedDesign.rawArtworkFileName,
+      reference_proof_url: confirmedDesign.referenceProofUrl,
+      reference_proof_file_name: confirmedDesign.referenceProofFileName,
       design_file_name: confirmedDesign.designFileName,
       design_source: confirmedDesign.designSource,
       preview_thumbnail_url: confirmedDesign.previewThumbnailUrl,
@@ -363,6 +371,10 @@ export default function StudioWorkspace({
                   setConfirmedDesign({
                     designFileUrl: result.print_file_url,
                     designFileName: result.designFileName,
+                    rawArtworkUrl: result.rawArtworkUrl,
+                    rawArtworkFileName: result.rawArtworkFileName,
+                    referenceProofUrl: result.referenceProofUrl,
+                    referenceProofFileName: result.referenceProofFileName,
                     designSource: 'studio',
                     previewThumbnailUrl: result.previewThumbnailUrl,
                     canvasJson: result.canvas_json,

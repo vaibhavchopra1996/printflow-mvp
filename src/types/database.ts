@@ -86,11 +86,24 @@ export type OrderItem = {
   line_total: number;
   design_file_url: string;
   print_file_url?: string;
+  raw_artwork_url?: string;
+  raw_artwork_file_name?: string;
+  reference_proof_url?: string;
+  reference_proof_file_name?: string;
   design_file_name: string;
   design_source: 'studio' | 'upload';
   preview_thumbnail_url?: string | null;
   canvas_json?: Record<string, unknown> | null;
-  exported_pages?: Array<{ id: string; label: string; url: string; fileName?: string }>;
+  exported_pages?: Array<{
+    id: string;
+    label: string;
+    url: string;
+    fileName?: string;
+    rawArtworkUrl?: string;
+    rawArtworkFileName?: string;
+    referenceProofUrl?: string;
+    referenceProofFileName?: string;
+  }>;
   shape_mask?: string | null;
 };
 

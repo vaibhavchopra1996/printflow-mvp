@@ -189,19 +189,47 @@ export default function AdminOrderTable({
                         const isCdr = lowerName.endsWith('.cdr');
                         const isPdf = lowerName.endsWith('.pdf');
                         const dlKey = `${order.id}-${idx}`;
+                        const canvasMeta = (item.canvas_json ?? null) as {
+                          raw_artwork_url?: string;
+                          raw_artwork_file_name?: string;
+                          reference_proof_url?: string;
+                          reference_proof_file_name?: string;
+                          exported_pages?: Array<{
+                            id: string;
+                            label: string;
+                            url: string;
+                            fileName?: string;
+                            rawArtworkUrl?: string;
+                            rawArtworkFileName?: string;
+                            referenceProofUrl?: string;
+                            referenceProofFileName?: string;
+                          }>;
+                        } | null;
+
                         const exportedPages =
-                          item.exported_pages ??
-                          ((
-                            item.canvas_json as {
-                              exported_pages?: Array<{
-                                id: string;
-                                label: string;
-                                url: string;
-                                fileName?: string;
-                              }>;
-                            } | null | undefined
-                          )?.exported_pages ??
-                            []);
+                          item.exported_pages ?? canvasMeta?.exported_pages ?? [];
+                        const firstPage = exportedPages[0];
+                        const rawUrl =
+                          item.raw_artwork_url ??
+                          canvasMeta?.raw_artwork_url ??
+                          firstPage?.rawArtworkUrl ??
+                          null;
+                        const rawFileName =
+                          item.raw_artwork_file_name ??
+                          canvasMeta?.raw_artwork_file_name ??
+                          firstPage?.rawArtworkFileName ??
+                          item.design_file_name;
+                        const proofUrl =
+                          item.reference_proof_url ??
+                          canvasMeta?.reference_proof_url ??
+                          firstPage?.referenceProofUrl ??
+                          null;
+                        const proofFileName =
+                          item.reference_proof_file_name ??
+                          canvasMeta?.reference_proof_file_name ??
+                          firstPage?.referenceProofFileName ??
+                          `${item.product_slug}-reference-proof.png`;
+                        const hasDualFiles = Boolean(rawUrl && proofUrl);
 
                         return (
                           <div
@@ -229,46 +257,136 @@ export default function AdminOrderTable({
                               </div>
                               {exportedPages.length > 1 && (
                                 <div className="mt-1.5 flex flex-wrap gap-1">
-                                  {exportedPages.map((pg, pgIdx) => (
-                                    <button
-                                      key={`${dlKey}-${pg.id}`}
-                                      type="button"
-                                      onClick={() =>
-                                        handleDownloadPrintFile(
-                                          pg.url,
-                                          pg.fileName ||
-                                            `${item.product_slug}-${pg.id}.png`,
-                                          `${dlKey}-${pg.id}`
-                                        )
-                                      }
-                                      className="rounded border border-blue-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-50"
-                                    >
-                                      {pgIdx + 1}. {pg.label}
-                                    </button>
-                                  ))}
+                                  {exportedPages.map((pg, pgIdx) => {
+                                    const pgRawUrl = pg.rawArtworkUrl ?? pg.url;
+                                    const pgProofUrl = pg.referenceProofUrl;
+                                    if (pgRawUrl && pgProofUrl) {
+                                      return (
+                                        <span
+                                          key={`${dlKey}-${pg.id}`}
+                                          className="inline-flex flex-wrap items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px]"
+                                        >
+                                          <span className="font-bold text-slate-700">
+                                            {pgIdx + 1}. {pg.label}:
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleDownloadPrintFile(
+                                                pgRawUrl,
+                                                pg.rawArtworkFileName ||
+                                                  pg.fileName ||
+                                                  `${item.product_slug}-${pg.id}-raw-artwork.png`,
+                                                `${dlKey}-${pg.id}-raw`
+                                              )
+                                            }
+                                            className="font-semibold text-blue-700 hover:underline"
+                                          >
+                                            Raw Artwork
+                                          </button>
+                                          <span className="text-slate-300">|</span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleDownloadPrintFile(
+                                                pgProofUrl,
+                                                pg.referenceProofFileName ||
+                                                  `${item.product_slug}-${pg.id}-reference-proof.png`,
+                                                `${dlKey}-${pg.id}-proof`
+                                              )
+                                            }
+                                            className="font-semibold text-emerald-700 hover:underline"
+                                          >
+                                            Reference Proof
+                                          </button>
+                                        </span>
+                                      );
+                                    }
+
+                                    return (
+                                      <button
+                                        key={`${dlKey}-${pg.id}`}
+                                        type="button"
+                                        onClick={() =>
+                                          handleDownloadPrintFile(
+                                            pg.url,
+                                            pg.fileName ||
+                                              `${item.product_slug}-${pg.id}.png`,
+                                            `${dlKey}-${pg.id}`
+                                          )
+                                        }
+                                        className="rounded border border-blue-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-50"
+                                      >
+                                        {pgIdx + 1}. {pg.label}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleDownloadPrintFile(
-                                  item.design_file_url,
-                                  item.design_file_name,
-                                  dlKey
-                                )
-                              }
-                              disabled={downloadingKey === dlKey}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
-                            >
-                              {downloadingKey === dlKey ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )}
-                              <span>Download Print File</span>
-                            </button>
+                            {hasDualFiles && rawUrl && proofUrl ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDownloadPrintFile(
+                                      rawUrl,
+                                      rawFileName,
+                                      `${dlKey}-raw`
+                                    )
+                                  }
+                                  disabled={downloadingKey === `${dlKey}-raw`}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
+                                >
+                                  {downloadingKey === `${dlKey}-raw` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>Download Raw Artwork</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDownloadPrintFile(
+                                      proofUrl,
+                                      proofFileName,
+                                      `${dlKey}-proof`
+                                    )
+                                  }
+                                  disabled={downloadingKey === `${dlKey}-proof`}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
+                                >
+                                  {downloadingKey === `${dlKey}-proof` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>Download Reference Proof</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDownloadPrintFile(
+                                    item.design_file_url,
+                                    item.design_file_name,
+                                    dlKey
+                                  )
+                                }
+                                disabled={downloadingKey === dlKey}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
+                              >
+                                {downloadingKey === dlKey ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="h-3.5 w-3.5" />
+                                )}
+                                <span>Download Print File</span>
+                              </button>
+                            )}
                           </div>
                         );
                       })}
