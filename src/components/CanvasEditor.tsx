@@ -736,7 +736,7 @@ function useCanvasScrollZoom(fabricRef: React.MutableRefObject<Canvas | null>) {
   }, [fabricRef]);
 
   const isZoomed = Math.round(zoom * 100) !== 100;
-  const isPanMode = (isZoomed && panToolActive) || isSpacePanning;
+  const isPanMode = panToolActive || isSpacePanning;
   const showShield = isPinching || isPanMode;
 
   const panShieldProps: React.HTMLAttributes<HTMLDivElement> = {
@@ -4656,52 +4656,52 @@ export default function CanvasEditor({
               </div>
             </div>
 
-            {isZoomed && (
-              <div
-                role="group"
-                aria-label="Zoom Navigation Controls"
-                className="absolute bottom-3 right-3 z-40 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
+            <div
+              role="group"
+              aria-label="Zoom Navigation Controls"
+              className="absolute bottom-3 right-3 z-40 inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-slate-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
+            >
+              <button
+                type="button"
+                onClick={() => setPanToolActive(false)}
+                aria-pressed={!panToolActive}
+                title="Select mode: click and edit canvas objects"
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
+                  !panToolActive
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => setPanToolActive(false)}
-                  aria-pressed={!panToolActive}
-                  title="Select mode: click and edit canvas objects"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
-                    !panToolActive
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <MousePointer2 className="h-3.5 w-3.5" />
-                  <span>Select</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPanToolActive(true)}
-                  aria-pressed={panToolActive}
-                  title="Pan mode: drag to scroll across zoomed canvas"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
-                    panToolActive
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Hand className="h-3.5 w-3.5" />
-                  <span>Pan</span>
-                </button>
-                <span className="h-4 w-px bg-slate-200" />
-                <button
-                  type="button"
-                  onClick={resetZoom}
-                  title="Reset zoom to 100%"
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums text-slate-800 transition hover:bg-slate-100"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>{Math.round(zoom * 100)}% &middot; Reset</span>
-                </button>
-              </div>
-            )}
+                <MousePointer2 className="h-3.5 w-3.5" />
+                <span>Select</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanToolActive(true)}
+                aria-pressed={panToolActive}
+                title="Pan mode: drag to scroll across zoomed canvas"
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
+                  panToolActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Hand className="h-3.5 w-3.5" />
+                <span>Pan</span>
+              </button>
+              <span className="h-4 w-px bg-slate-200" />
+              <button
+                type="button"
+                onClick={resetZoom}
+                title="Reset zoom to 100%"
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums transition hover:bg-slate-100 ${
+                  isZoomed ? 'text-slate-800' : 'text-slate-500'
+                }`}
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{Math.round(zoom * 100)}% &middot; Reset</span>
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 flex w-full flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-600">
