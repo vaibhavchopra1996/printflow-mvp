@@ -23,11 +23,13 @@ import {
   Eye,
   EyeOff,
   Grid3X3,
+  Hand,
   ImagePlus,
   Italic,
   Layers,
   Loader2,
   Minus,
+  MousePointer2,
   Move,
   Palette,
   Plus,
@@ -439,6 +441,371 @@ async function uploadBlobWithRetry(
     : new Error('Upload failed after retries.');
 }
 
+const MIN_SCROLL_ZOOM = 0.75;
+const MAX_SCROLL_ZOOM = 2.5;
+
+function clampScrollZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  const clamped = Math.max(MIN_SCROLL_ZOOM, Math.min(MAX_SCROLL_ZOOM, value));
+  const rounded = Math.round(clamped * 1000) / 1000;
+  return Math.abs(rounded - 1) < 0.005 ? 1 : rounded;
+}
+
+/**
+ * Manages CSS scroll-box zoom (pinch & Ctrl/Cmd+wheel), 2-finger pan, Space+drag,
+ * and contextual Pan shield without mutating Fabric viewportTransform or object flags.
+ */
+function useCanvasScrollZoom(fabricRef: React.MutableRefObject<Canvas | null>) {
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+  const spacerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const baseDisplaySizeRef = useRef<{ width: number; height: number } | null>(null);
+  const zoomRef = useRef<number>(1);
+  const isPinchingRef = useRef<boolean>(false);
+  const pinchStateRef = useRef<{
+    lastDist: number;
+    lastMidX: number;
+    lastMidY: number;
+  } | null>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+  } | null>(null);
+  const calcOffsetRafRef = useRef<number | null>(null);
+
+  const [baseDisplaySize, setBaseDisplaySize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const [zoom, setZoom] = useState<number>(1);
+  const [isPinching, setIsPinching] = useState<boolean>(false);
+  const [panToolActive, setPanToolActive] = useState<boolean>(false);
+  const [isSpacePanning, setIsSpacePanning] = useState<boolean>(false);
+  const [isPanningDrag, setIsPanningDrag] = useState<boolean>(false);
+
+  const scheduleCalcOffset = useCallback(() => {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    canvas.calcOffset();
+    if (calcOffsetRafRef.current !== null) {
+      cancelAnimationFrame(calcOffsetRafRef.current);
+    }
+    calcOffsetRafRef.current = requestAnimationFrame(() => {
+      calcOffsetRafRef.current = null;
+      fabricRef.current?.calcOffset();
+    });
+  }, [fabricRef]);
+
+  const updateBaseDisplaySize = useCallback(
+    (width: number, height: number) => {
+      const prev = baseDisplaySizeRef.current;
+      if (prev && prev.width === width && prev.height === height) {
+        scheduleCalcOffset();
+        return;
+      }
+      baseDisplaySizeRef.current = { width, height };
+      setBaseDisplaySize({ width, height });
+      scheduleCalcOffset();
+    },
+    [scheduleCalcOffset]
+  );
+
+  const applyAnchoredZoom = useCallback(
+    (
+      rawNextZoom: number,
+      focalClientX?: number,
+      focalClientY?: number,
+      prevFocalClientX?: number,
+      prevFocalClientY?: number
+    ) => {
+      const nextZoom = clampScrollZoom(rawNextZoom);
+      const prevZoom = zoomRef.current;
+      const viewport = scrollViewportRef.current;
+      const spacer = spacerRef.current;
+      const stage = stageRef.current;
+      const baseSize = baseDisplaySizeRef.current;
+
+      if (viewport && spacer && stage && baseSize) {
+        const viewportRect = viewport.getBoundingClientRect();
+        const spacerRect = spacer.getBoundingClientRect();
+        const targetClientX =
+          focalClientX ?? viewportRect.left + viewportRect.width / 2;
+        const targetClientY =
+          focalClientY ?? viewportRect.top + viewportRect.height / 2;
+        const anchorPrevX = prevFocalClientX ?? targetClientX;
+        const anchorPrevY = prevFocalClientY ?? targetClientY;
+
+        const baseX = (anchorPrevX - spacerRect.left) / prevZoom;
+        const baseY = (anchorPrevY - spacerRect.top) / prevZoom;
+
+        const newSpacerW = Math.round(baseSize.width * nextZoom);
+        const newSpacerH = Math.round(baseSize.height * nextZoom);
+
+        spacer.style.width = `${newSpacerW}px`;
+        spacer.style.height = `${newSpacerH}px`;
+        stage.style.transform = `scale(${nextZoom})`;
+
+        const marginLeft = Math.max(0, (viewport.clientWidth - newSpacerW) / 2);
+        const marginTop = Math.max(0, (viewport.clientHeight - newSpacerH) / 2);
+        const viewX = targetClientX - viewportRect.left;
+        const viewY = targetClientY - viewportRect.top;
+
+        viewport.scrollLeft = Math.max(0, marginLeft + baseX * nextZoom - viewX);
+        viewport.scrollTop = Math.max(0, marginTop + baseY * nextZoom - viewY);
+      }
+
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+      if (nextZoom === 1) {
+        setPanToolActive(false);
+      }
+      scheduleCalcOffset();
+    },
+    [scheduleCalcOffset]
+  );
+
+  const resetZoom = useCallback(() => {
+    const viewport = scrollViewportRef.current;
+    const spacer = spacerRef.current;
+    const stage = stageRef.current;
+    const baseSize = baseDisplaySizeRef.current;
+
+    if (spacer && baseSize) {
+      spacer.style.width = `${baseSize.width}px`;
+      spacer.style.height = `${baseSize.height}px`;
+    }
+    if (stage) {
+      stage.style.transform = 'scale(1)';
+    }
+    if (viewport) {
+      viewport.scrollLeft = 0;
+      viewport.scrollTop = 0;
+    }
+
+    zoomRef.current = 1;
+    setZoom(1);
+    setPanToolActive(false);
+    scheduleCalcOffset();
+  }, [scheduleCalcOffset]);
+
+  useEffect(() => {
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (!e.touches || e.touches.length !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.max(
+        1,
+        Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+      );
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      pinchStateRef.current = { lastDist: dist, lastMidX: midX, lastMidY: midY };
+      isPinchingRef.current = true;
+      setIsPinching(true);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!e.touches || e.touches.length !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.max(
+        1,
+        Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+      );
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      if (!pinchStateRef.current) {
+        pinchStateRef.current = { lastDist: dist, lastMidX: midX, lastMidY: midY };
+        isPinchingRef.current = true;
+        setIsPinching(true);
+        return;
+      }
+      const scaleFactor = dist / pinchStateRef.current.lastDist;
+      const nextZoom = zoomRef.current * scaleFactor;
+      applyAnchoredZoom(
+        nextZoom,
+        midX,
+        midY,
+        pinchStateRef.current.lastMidX,
+        pinchStateRef.current.lastMidY
+      );
+      pinchStateRef.current = { lastDist: dist, lastMidX: midX, lastMidY: midY };
+    };
+
+    const handleTouchEndOrCancel = (e: TouchEvent) => {
+      const touchCount = e.touches?.length ?? 0;
+      if (touchCount < 2) {
+        pinchStateRef.current = null;
+      }
+      if (touchCount === 0 && isPinchingRef.current) {
+        isPinchingRef.current = false;
+        setIsPinching(false);
+        setZoom(zoomRef.current);
+        scheduleCalcOffset();
+      }
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
+      const zoomFactor = Math.exp(-clampedDelta * 0.003);
+      applyAnchoredZoom(zoomRef.current * zoomFactor, e.clientX, e.clientY);
+    };
+
+    const handleScroll = () => {
+      scheduleCalcOffset();
+    };
+
+    viewport.addEventListener('touchstart', handleTouchStart, { passive: false });
+    viewport.addEventListener('touchmove', handleTouchMove, { passive: false });
+    viewport.addEventListener('touchend', handleTouchEndOrCancel, { passive: true });
+    viewport.addEventListener('touchcancel', handleTouchEndOrCancel, { passive: true });
+    viewport.addEventListener('wheel', handleWheel, { passive: false });
+    viewport.addEventListener('scroll', handleScroll, { passive: true });
+
+    return () => {
+      viewport.removeEventListener('touchstart', handleTouchStart);
+      viewport.removeEventListener('touchmove', handleTouchMove);
+      viewport.removeEventListener('touchend', handleTouchEndOrCancel);
+      viewport.removeEventListener('touchcancel', handleTouchEndOrCancel);
+      viewport.removeEventListener('wheel', handleWheel);
+      viewport.removeEventListener('scroll', handleScroll);
+    };
+  }, [applyAnchoredZoom, scheduleCalcOffset]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') return;
+      if (e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const activeObj = fabricRef.current?.getActiveObject() as
+        | { isEditing?: boolean }
+        | null
+        | undefined;
+      if (activeObj?.isEditing === true) return;
+
+      e.preventDefault();
+      setIsSpacePanning(true);
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.key === ' ') {
+        setIsSpacePanning(false);
+      }
+    };
+
+    const handleWindowBlur = () => {
+      setIsSpacePanning(false);
+      panDragRef.current = null;
+      setIsPanningDrag(false);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
+      if (calcOffsetRafRef.current !== null) {
+        cancelAnimationFrame(calcOffsetRafRef.current);
+      }
+    };
+  }, [fabricRef]);
+
+  const isZoomed = Math.round(zoom * 100) !== 100;
+  const isPanMode = (isZoomed && panToolActive) || isSpacePanning;
+  const showShield = isPinching || isPanMode;
+
+  const panShieldProps: React.HTMLAttributes<HTMLDivElement> = {
+    onPointerDown: (e) => {
+      if (!isPanMode || isPinchingRef.current) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const viewport = scrollViewportRef.current;
+      if (!viewport) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panDragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startScrollLeft: viewport.scrollLeft,
+        startScrollTop: viewport.scrollTop,
+      };
+      setIsPanningDrag(true);
+    },
+    onPointerMove: (e) => {
+      const drag = panDragRef.current;
+      const viewport = scrollViewportRef.current;
+      if (!drag || !viewport || drag.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      viewport.scrollLeft = drag.startScrollLeft - (e.clientX - drag.startX);
+      viewport.scrollTop = drag.startScrollTop - (e.clientY - drag.startY);
+    },
+    onPointerUp: (e) => {
+      const drag = panDragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      panDragRef.current = null;
+      setIsPanningDrag(false);
+      scheduleCalcOffset();
+    },
+    onPointerCancel: (e) => {
+      const drag = panDragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      panDragRef.current = null;
+      setIsPanningDrag(false);
+      scheduleCalcOffset();
+    },
+  };
+
+  return {
+    scrollViewportRef,
+    spacerRef,
+    stageRef,
+    baseDisplaySize,
+    zoom,
+    isZoomed,
+    isPinching,
+    isPinchingRef,
+    isPanMode,
+    isPanningDrag,
+    panToolActive,
+    setPanToolActive,
+    showShield,
+    updateBaseDisplaySize,
+    resetZoom,
+    panShieldProps,
+  };
+}
+
 export default function CanvasEditor({
   canvasWidthPx,
   canvasHeightPx,
@@ -487,8 +854,24 @@ export default function CanvasEditor({
     top: number;
     scale: number;
   } | null>(null);
-  const canvasZoomPctRef = useRef<number>(100);
-  const updateResponsiveScaleRef = useRef<(() => void) | null>(null);
+  const {
+    scrollViewportRef,
+    spacerRef,
+    stageRef,
+    baseDisplaySize,
+    zoom,
+    isZoomed,
+    isPinching,
+    isPinchingRef,
+    isPanMode,
+    isPanningDrag,
+    panToolActive,
+    setPanToolActive,
+    showShield,
+    updateBaseDisplaySize,
+    resetZoom,
+    panShieldProps,
+  } = useCanvasScrollZoom(fabricRef);
   const showShapeGuideRef = useRef<boolean>(true);
   const showMarginGuidesRef = useRef<boolean>(true);
   const includeMockupProofRef = useRef<boolean>(include_template_in_export ?? true);
@@ -509,7 +892,6 @@ export default function CanvasEditor({
   );
   const [shapeLoaded, setShapeLoaded] = useState(false);
   const [mockupScalePct, setMockupScalePct] = useState(100);
-  const [canvasZoomPct, setCanvasZoomPct] = useState(100);
   const [isEditingMockup, setIsEditingMockup] = useState(false);
   const [textValue, setTextValue] = useState('');
   const [fontFamily, setFontFamily] = useState('Inter');
@@ -1977,17 +2359,15 @@ export default function CanvasEditor({
         maxHeight / canvasHeightPx,
         1.15
       );
-      const zoomedScale = baseScale * (canvasZoomPctRef.current / 100);
-      const displayWidth = Math.round(canvasWidthPx * zoomedScale);
-      const displayHeight = Math.round(canvasHeightPx * zoomedScale);
+      const displayWidth = Math.round(canvasWidthPx * baseScale);
+      const displayHeight = Math.round(canvasHeightPx * baseScale);
 
       canvas.setDimensions(
         { width: `${displayWidth}px`, height: `${displayHeight}px` },
         { cssOnly: true }
       );
-      canvas.calcOffset();
+      updateBaseDisplaySize(displayWidth, displayHeight);
     };
-    updateResponsiveScaleRef.current = updateResponsiveScale;
 
     updateResponsiveScale();
     const resizeObserver = new ResizeObserver(updateResponsiveScale);
@@ -2000,6 +2380,7 @@ export default function CanvasEditor({
       setTextValue('');
     };
     const handleObjectMoving = (e: { target?: FabricObject }) => {
+      if (isPinchingRef.current) return;
       const target = e.target;
       if (!target) return;
       const activeMockup = getActiveMockupLayer(canvas);
@@ -2013,6 +2394,7 @@ export default function CanvasEditor({
       clampObjectToBounds(target, getInteractiveClampBounds(canvas));
     };
     const handleObjectScaling = (e: { target?: FabricObject }) => {
+      if (isPinchingRef.current) return;
       const target = e.target;
       if (!target) return;
       const activeMockup = getActiveMockupLayer(canvas);
@@ -2752,13 +3134,6 @@ export default function CanvasEditor({
     clampAllUserObjectsToBounds(canvas);
     keepBleedGuideOnTop(canvas);
     canvas.requestRenderAll();
-  }
-
-  function handleCanvasZoomChange(nextPct: number) {
-    const clamped = Math.max(50, Math.min(250, Math.round(nextPct)));
-    canvasZoomPctRef.current = clamped;
-    setCanvasZoomPct(clamped);
-    updateResponsiveScaleRef.current?.();
   }
 
   function applyButterPaperTilePattern(
@@ -4213,18 +4588,120 @@ export default function CanvasEditor({
 
         <div
           ref={wrapperRef}
-          className="flex min-w-0 flex-1 flex-col items-center justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
+          className="flex min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/90 p-2 sm:p-4"
         >
-          <div className="flex max-h-[660px] w-full max-w-full flex-1 items-center justify-center overflow-auto py-1">
+          <div className="relative flex min-h-0 w-full flex-1 flex-col">
             <div
-              className={`flex w-fit justify-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-md ${
-                canvasZoomPct <= 100
-                  ? 'max-w-full [&_.canvas-container]:!max-w-full [&_.canvas-container]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!h-auto'
-                  : 'shrink-0'
-              }`}
+              ref={scrollViewportRef}
+              data-testid="canvas-scroll-viewport"
+              className="flex max-h-[660px] w-full max-w-full flex-1 overflow-auto overscroll-auto py-1"
             >
-              <canvas ref={canvasElRef} />
+              <div
+                ref={spacerRef}
+                data-testid="canvas-zoom-spacer"
+                style={
+                  baseDisplaySize
+                    ? {
+                        margin: 'auto',
+                        flex: 'none',
+                        position: 'relative',
+                        width: `${Math.round(baseDisplaySize.width * zoom)}px`,
+                        height: `${Math.round(baseDisplaySize.height * zoom)}px`,
+                      }
+                    : {
+                        margin: 'auto',
+                        flex: 'none',
+                        position: 'relative',
+                      }
+                }
+              >
+                <div
+                  ref={stageRef}
+                  data-testid="canvas-zoom-stage"
+                  className="overflow-hidden rounded-lg bg-white shadow-md ring-1 ring-slate-300"
+                  style={
+                    baseDisplaySize
+                      ? {
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: `${baseDisplaySize.width}px`,
+                          height: `${baseDisplaySize.height}px`,
+                          transformOrigin: 'top left',
+                          transform: `scale(${zoom})`,
+                        }
+                      : {
+                          position: 'relative',
+                        }
+                  }
+                >
+                  <canvas ref={canvasElRef} />
+                </div>
+
+                {showShield && (
+                  <div
+                    data-testid="canvas-interaction-shield"
+                    {...panShieldProps}
+                    className={`absolute inset-0 z-30 touch-none select-none ${
+                      isPinching
+                        ? 'cursor-default'
+                        : isPanningDrag
+                        ? 'cursor-grabbing'
+                        : isPanMode
+                        ? 'cursor-grab'
+                        : ''
+                    }`}
+                  />
+                )}
+              </div>
             </div>
+
+            {isZoomed && (
+              <div
+                role="group"
+                aria-label="Zoom Navigation Controls"
+                className="absolute bottom-3 right-3 z-40 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPanToolActive(false)}
+                  aria-pressed={!panToolActive}
+                  title="Select mode: click and edit canvas objects"
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
+                    !panToolActive
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <MousePointer2 className="h-3.5 w-3.5" />
+                  <span>Select</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPanToolActive(true)}
+                  aria-pressed={panToolActive}
+                  title="Pan mode: drag to scroll across zoomed canvas"
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
+                    panToolActive
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Hand className="h-3.5 w-3.5" />
+                  <span>Pan</span>
+                </button>
+                <span className="h-4 w-px bg-slate-200" />
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  title="Reset zoom to 100%"
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums text-slate-800 transition hover:bg-slate-100"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>{Math.round(zoom * 100)}% &middot; Reset</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="mt-3 flex w-full flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-600">
@@ -4264,40 +4741,6 @@ export default function CanvasEditor({
                 </strong>{' '}
                 (3x)
               </span>
-            </div>
-
-            {/* Bottom-Right VistaPrint-style Canvas Zoom Control */}
-            <div
-              role="group"
-              aria-label="Canvas Zoom"
-              className="ml-auto inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2 py-1 shadow-sm"
-            >
-              <button
-                type="button"
-                onClick={() => handleCanvasZoomChange(canvasZoomPct - 25)}
-                disabled={canvasZoomPct <= 50}
-                className="rounded-full p-1 text-slate-700 transition hover:bg-slate-100 disabled:opacity-40"
-                aria-label="Zoom out canvas"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCanvasZoomChange(100)}
-                title="Reset canvas zoom to 100%"
-                className="min-w-[3.25rem] rounded-full px-1.5 py-0.5 text-center text-xs font-bold tabular-nums text-slate-800 hover:bg-slate-100"
-              >
-                {canvasZoomPct}%
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCanvasZoomChange(canvasZoomPct + 25)}
-                disabled={canvasZoomPct >= 250}
-                className="rounded-full p-1 text-slate-700 transition hover:bg-slate-100 disabled:opacity-40"
-                aria-label="Zoom in canvas"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
         </div>
