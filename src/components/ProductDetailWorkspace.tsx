@@ -43,8 +43,8 @@ export default function ProductDetailWorkspace({
       <div className="grid gap-10 lg:grid-cols-12">
         {/* Left Column: Product Showcase & Specs */}
         <div className="space-y-6 lg:col-span-5">
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="relative aspect-[4/3] w-full bg-slate-100">
+          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_30px_-12px_rgba(9,13,22,0.08)]">
+            <div className="relative aspect-[4/3] w-full bg-[#F4F3EF]">
               {heroImageUrl ? (
                 <img
                   src={heroImageUrl}
@@ -56,19 +56,22 @@ export default function ProductDetailWorkspace({
                   <Layers className="h-16 w-16" />
                 </div>
               )}
-              <span className="absolute bottom-3 left-3 rounded-lg bg-slate-900/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur">
+              <span className="absolute bottom-3 left-3 rounded-lg bg-[#090D16]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-sm">
                 Canvas: {product.canvas_width_px} &times; {product.canvas_height_px} px
               </span>
             </div>
 
             <div className="p-6">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-blue-700">
+                <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-blue-700 ring-1 ring-blue-200/70">
                   {product.category}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200/70">
                   <Truck className="h-3.5 w-3.5" />
                   All India Delivery
+                </span>
+                <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                  Premium Stock
                 </span>
               </div>
               <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
@@ -108,20 +111,20 @@ export default function ProductDetailWorkspace({
               )}
 
               <div className="mt-6 grid grid-cols-2 gap-3 border-t border-slate-100 pt-5 text-xs">
-                <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3">
-                  <Maximize2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/70 bg-[#FAF9F6] p-3.5">
+                  <Maximize2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
                   <div>
                     <div className="font-bold text-slate-900">Bleed Safe-Zone</div>
-                    <div className="mt-0.5 text-slate-500">
+                    <div className="mt-0.5 text-slate-600">
                       Calibrated non-printing bleed &amp; safety guides in 2D Studio
                     </div>
                   </div>
                 </div>
-                <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/70 bg-[#FAF9F6] p-3.5">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                   <div>
                     <div className="font-bold text-slate-900">3x High-DPI Export</div>
-                    <div className="mt-0.5 text-slate-500">
+                    <div className="mt-0.5 text-slate-600">
                       Press-grade 300+ DPI equivalent output or direct CDR/PDF
                     </div>
                   </div>

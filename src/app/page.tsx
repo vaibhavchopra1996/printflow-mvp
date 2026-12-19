@@ -94,15 +94,16 @@ export default async function HomePage({
 
   return (
     <div className="pb-16">
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-slate-950 text-white">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(37,99,235,0.28),_transparent_55%)]" />
+      {/* Hero Showroom Banner */}
+      <section className="relative overflow-hidden bg-[#090D16] text-white">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(29,78,216,0.34),_transparent_55%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,_rgba(217,119,6,0.16),_transparent_50%)]" />
         <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
+          <div className="grid items-center gap-12 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-blue-300">
-                  <Sparkles className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-blue-200">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
                   Commercial Web-to-Print &amp; 2D Studio
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300">
@@ -111,11 +112,11 @@ export default async function HomePage({
                 </span>
               </div>
 
-              <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+              <h1 className="mt-6 text-4xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-[3.35rem]">
                 Design Press-Ready Prints Online.{' '}
                 <span className="text-blue-400">Save Big on Bulk Slabs.</span>
               </h1>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+              <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
                 Customize brochures, visiting cards, mono cartons, carry bags,
                 calendars, and stickers in our live 2D studio with shape cutouts, or
                 upload press-ready PDF, PNG, JPG, and CorelDRAW (.cdr) files with
@@ -125,61 +126,93 @@ export default async function HomePage({
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <a
                   href="#catalog"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_-6px_rgba(37,99,235,0.55)] transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
                 >
                   <span>Explore Print Catalog</span>
                   <ArrowRight className="h-4 w-4" />
                 </a>
                 <Link
                   href={`/?category=${encodeURIComponent('Visiting Card')}#catalog`}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/70 px-6 py-3.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-slate-100 backdrop-blur-sm transition hover:border-amber-400/40 hover:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
                 >
-                  <Palette className="h-4 w-4 text-blue-400" />
+                  <Palette className="h-4 w-4 text-amber-400" />
                   <span>Shop Visiting Cards</span>
                 </Link>
               </div>
             </div>
 
             <div className="lg:col-span-5">
-              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-2xl sm:grid-cols-2 lg:grid-cols-1">
-                <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                  <Palette className="mt-0.5 h-5 w-5 shrink-0 text-blue-400" />
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">
-                      2D Studio &amp; Shape Cutout Guides
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Design inside live product cutout templates &amp; export 3x
-                      high-DPI PNGs with non-printing bleed guides.
-                    </p>
-                  </div>
+              <div className="relative rounded-2xl border border-white/10 bg-white/[0.04] p-5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] backdrop-blur-sm">
+                <div className="mb-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                    Tactile Print Sample Stack
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                    Premium Finishes
+                  </span>
                 </div>
-                <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                  <UploadCloud className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">
-                      Direct PDF &amp; CDR Upload
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Upload up to 25MB press files including native CorelDRAW (.cdr)
-                      ready for 1-click press queue download.
-                    </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                  <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-[#0d1424]/90 p-4 shadow-sm">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-300 ring-1 ring-blue-400/20">
+                      <Palette className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">
+                        350 GSM Matte Art Stock
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                        Velvety glare-free cards with live cutout guides &amp; 3x
+                        high-DPI PNG proofs.
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 sm:col-span-2 lg:col-span-1">
-                  <Award className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">
-                      Pan-India Commercial Dispatch
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      All India Delivery across 16 commercial print categories with
-                      bulk quantity slabs and 18% GST invoicing.
-                    </p>
+                  <div className="flex items-start gap-3.5 rounded-xl border border-amber-400/20 bg-[#0d1424]/90 p-4 shadow-sm">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/25">
+                      <Award className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">
+                        Spot UV &amp; Gold Foil
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                        Executive raised textures and metallic foil finishes with
+                        calibrated color accuracy.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-[#0d1424]/90 p-4 shadow-sm sm:col-span-2 lg:col-span-1">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/20">
+                      <UploadCloud className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">
+                        Custom Packaging &amp; CDR Upload
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                        Mono cartons, carry bags &amp; direct 25MB PDF / CorelDRAW
+                        (.cdr) press files.
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Elevated Trust Strip */}
+          <div className="mt-12 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3.5 text-xs font-semibold text-slate-200 backdrop-blur-sm sm:justify-between">
+            <span className="inline-flex items-center gap-2">
+              <Truck className="h-4 w-4 text-emerald-400" />
+              Pan-India Express Delivery
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-amber-400" />
+              300 DPI Press-Ready Check
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Award className="h-4 w-4 text-blue-400" />
+              18% GST Invoice
+            </span>
           </div>
         </div>
       </section>
@@ -209,20 +242,20 @@ export default async function HomePage({
           )}
         </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           <Link
             href="/#catalog"
             aria-current={activeCategory === null ? 'page' : undefined}
-            className={`group flex min-h-[44px] items-center gap-2.5 rounded-xl border p-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+            className={`group flex min-h-[44px] items-center gap-2.5 rounded-2xl border p-3 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none ${
               activeCategory === null
-                ? 'border-blue-600 bg-blue-50/80 shadow-sm ring-1 ring-blue-600'
-                : 'border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm'
+                ? 'border-blue-700 bg-blue-50/70 shadow-[0_8px_24px_-10px_rgba(29,78,216,0.28)] ring-1 ring-blue-700'
+                : 'border-slate-200/80 bg-white shadow-[0_2px_12px_-3px_rgba(9,13,22,0.06)] hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_18px_32px_-12px_rgba(9,13,22,0.13)]'
             }`}
           >
             <span
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                 activeCategory === null
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-blue-700 text-white'
                   : 'bg-slate-100 text-slate-700 group-hover:bg-blue-100 group-hover:text-blue-700'
               }`}
             >
@@ -241,16 +274,16 @@ export default async function HomePage({
                 key={category}
                 href={`/?category=${encodeURIComponent(category)}#catalog`}
                 aria-current={isSelected ? 'page' : undefined}
-                className={`group flex min-h-[44px] items-center gap-2.5 rounded-xl border p-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+                className={`group flex min-h-[44px] items-center gap-2.5 rounded-2xl border p-3 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none ${
                   isSelected
-                    ? 'border-blue-600 bg-blue-50/80 shadow-sm ring-1 ring-blue-600'
-                    : 'border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm'
+                    ? 'border-blue-700 bg-blue-50/70 shadow-[0_8px_24px_-10px_rgba(29,78,216,0.28)] ring-1 ring-blue-700'
+                    : 'border-slate-200/80 bg-white shadow-[0_2px_12px_-3px_rgba(9,13,22,0.06)] hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_18px_32px_-12px_rgba(9,13,22,0.13)]'
                 }`}
               >
                 <span
                   className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                     isSelected
-                      ? 'bg-blue-600 text-white'
+                      ? 'bg-blue-700 text-white'
                       : 'bg-slate-100 text-slate-700 group-hover:bg-blue-100 group-hover:text-blue-700'
                   }`}
                 >
@@ -335,11 +368,11 @@ export default async function HomePage({
               return (
                 <article
                   key={product.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md motion-reduce:transform-none motion-reduce:transition-none"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_-3px_rgba(9,13,22,0.06)] transition-all duration-300 hover:-translate-y-1 hover:border-blue-300/80 hover:shadow-[0_22px_40px_-12px_rgba(9,13,22,0.14)] motion-reduce:transform-none motion-reduce:transition-none"
                 >
                   <Link
                     href={`/products/${product.slug}`}
-                    className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    className="relative aspect-[16/10] w-full overflow-hidden bg-[#F4F3EF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
                   >
                     {cardImageUrl ? (
                       <img
@@ -347,7 +380,7 @@ export default async function HomePage({
                         alt={product.name}
                         loading="lazy"
                         decoding="async"
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105 motion-reduce:transform-none motion-reduce:transition-none"
+                        className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] motion-reduce:transform-none motion-reduce:transition-none"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-slate-400">
@@ -355,11 +388,11 @@ export default async function HomePage({
                       </div>
                     )}
                     <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
-                      <span className="min-w-0 truncate rounded-full bg-slate-900/85 px-3 py-1 text-xs font-semibold text-white backdrop-blur">
+                      <span className="min-w-0 truncate rounded-full bg-[#090D16]/85 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
                         {product.category}
                       </span>
                       {maxDiscount > 0 && (
-                        <span className="shrink-0 rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-bold tabular-nums text-white shadow">
+                        <span className="shrink-0 rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-bold tabular-nums text-white shadow-sm">
                           Up to {maxDiscount}% Off
                         </span>
                       )}
@@ -434,7 +467,7 @@ export default async function HomePage({
 
                       <Link
                         href={`/products/${product.slug}`}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#090D16] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                       >
                         <span>Configure</span>
                         <ArrowRight className="h-4 w-4" />

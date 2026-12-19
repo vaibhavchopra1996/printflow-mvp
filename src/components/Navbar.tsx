@@ -151,15 +151,17 @@ export default function Navbar() {
 
   return (
     <>
-      <div className="bg-slate-900 px-4 py-1.5 text-center text-xs font-medium text-slate-200">
-        <span className="inline-flex items-center gap-1.5">
-          <Truck className="h-3.5 w-3.5 text-emerald-400" />
-          <span>
-            <strong className="text-white">All India Delivery</strong> &middot; Commercial Press Printing &amp; Bulk Slab Discounts
+      <div className="border-b border-white/10 bg-[#090D16] px-4 py-1.5 text-center text-xs font-medium text-slate-200">
+        <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+          <span className="inline-flex items-center gap-1.5">
+            <Truck className="h-3.5 w-3.5 text-emerald-400" />
+            <strong className="text-white">All India Express Delivery</strong>
           </span>
+          <span className="hidden text-slate-500 sm:inline">&middot;</span>
+          <span className="text-slate-300">Commercial Press Printing &amp; Bulk Slab Discounts</span>
         </span>
       </div>
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 shadow-[0_1px_3px_rgba(9,13,22,0.04)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-5">
             <Link
@@ -173,11 +175,11 @@ export default function Navbar() {
                   className="h-9 w-9 shrink-0 rounded-lg object-contain"
                 />
               ) : (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 text-white shadow-[0_2px_10px_rgba(29,78,216,0.32)]">
                   <Layers className="h-5 w-5" />
                 </span>
               )}
-              <span className="min-w-0 truncate text-lg font-bold tracking-tight">
+              <span className="min-w-0 truncate text-lg font-bold tracking-tight text-[#090D16]">
                 {pressName}
               </span>
             </Link>
@@ -187,14 +189,14 @@ export default function Navbar() {
                 <Link
                   key={category}
                   href={`/?category=${encodeURIComponent(category)}#catalog`}
-                  className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                  className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   {category}
                 </Link>
               ))}
               <Link
                 href="/#categories"
-                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md bg-blue-50/90 px-2.5 py-1.5 text-xs font-bold text-blue-700 ring-1 ring-blue-200/70 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 All Categories (16)
               </Link>
@@ -492,4 +494,16 @@ export default function Navbar() {
       )}
     </>
   );
+}
+
+export function ConditionalFooter({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  if (pathname?.startsWith('/studio/')) {
+    return null;
+  }
+  return <>{children}</>;
 }

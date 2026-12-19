@@ -288,18 +288,26 @@ export default function ProductConfigurator({
     selectedVariant?.paper_gsm,
   ]);
 
+  const bestValueSlabQty = useMemo(() => {
+    const withDiscount = sortedSlabs.filter((s) => s.discount_pct > 0);
+    if (withDiscount.length === 0) return null;
+    return withDiscount.reduce((best, s) =>
+      s.discount_pct >= best.discount_pct ? s : best
+    ).qty;
+  }, [sortedSlabs]);
+
   return (
-    <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="space-y-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_8px_30px_-12px_rgba(9,13,22,0.08)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900">
+          <h2 className="text-base font-bold tracking-tight text-[#090D16]">
             Configure Specifications &amp; Bulk Quantity
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600">
             Live variant pricing, slab discounts, and 18% GST calculation.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200/70">
           <Truck className="h-3.5 w-3.5" />
           All India Delivery
         </span>
@@ -328,8 +336,8 @@ export default function ProductConfigurator({
                     onClick={() => handleSelectPaperGsm(gsm)}
                     className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isSelected
-                        ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-600'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                        ? 'border-blue-700 bg-blue-50/40 text-blue-700 shadow-[0_4px_14px_-6px_rgba(29,78,216,0.28)] ring-2 ring-blue-700'
+                        : 'border-slate-200/90 bg-[#FAF9F6] text-slate-700 hover:border-slate-300 hover:bg-white'
                     }`}
                   >
                     {isSelected && <Check className="h-3.5 w-3.5" />}
@@ -366,8 +374,8 @@ export default function ProductConfigurator({
                     onClick={() => handleSelectFinish(finish)}
                     className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isSelected
-                        ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-600'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                        ? 'border-blue-700 bg-blue-50/40 text-blue-700 shadow-[0_4px_14px_-6px_rgba(29,78,216,0.28)] ring-2 ring-blue-700'
+                        : 'border-slate-200/90 bg-[#FAF9F6] text-slate-700 hover:border-slate-300 hover:bg-white'
                     }`}
                   >
                     {isSelected && <Check className="h-3.5 w-3.5" />}
@@ -414,8 +422,8 @@ export default function ProductConfigurator({
                       isIncompatibleVariant
                         ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-55'
                         : isSelected
-                        ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
-                        : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white'
+                        ? 'border-blue-700 bg-blue-50/40 shadow-[0_4px_14px_-6px_rgba(29,78,216,0.28)] ring-2 ring-blue-700'
+                        : 'border-slate-200/90 bg-[#FAF9F6] hover:border-slate-300 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -686,6 +694,7 @@ export default function ProductConfigurator({
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {sortedSlabs.map((slab) => {
             const isSelected = quantity === slab.qty;
+            const isBestValue = bestValueSlabQty === slab.qty;
             const slabBreakdown = calculatePricing({
               baseUnitPrice: Number(product.base_unit_price),
               variant: selectedVariant,
@@ -699,14 +708,21 @@ export default function ProductConfigurator({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => handleSelectQuantityPreset(slab.qty)}
-                className={`flex min-h-[44px] flex-col rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+                className={`relative flex min-h-[44px] flex-col rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                   isSelected
-                    ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
+                    ? 'border-blue-700 bg-blue-50/40 shadow-[0_6px_18px_-8px_rgba(29,78,216,0.3)] ring-2 ring-blue-700'
+                    : isBestValue
+                    ? 'border-amber-300 bg-amber-50/30 hover:border-amber-400'
+                    : 'border-slate-200/90 bg-white hover:border-slate-300'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-base font-extrabold tabular-nums text-slate-900">
+                {isBestValue && (
+                  <span className="mb-1.5 inline-flex w-fit items-center rounded-full bg-amber-700 px-2 py-0.5 text-[11px] font-bold text-white">
+                    Best Value
+                  </span>
+                )}
+                <div className="flex w-full items-center justify-between gap-1">
+                  <span className="text-base font-extrabold tabular-nums text-[#090D16]">
                     {slab.qty}
                   </span>
                   {slab.discount_pct > 0 && (
@@ -715,7 +731,7 @@ export default function ProductConfigurator({
                     </span>
                   )}
                 </div>
-                <span className="mt-1 text-xs font-medium tabular-nums text-slate-500">
+                <span className="mt-1 text-xs font-medium tabular-nums text-slate-600">
                   {formatINR(slabBreakdown.unitRate)} / pc
                 </span>
               </button>
@@ -750,7 +766,7 @@ export default function ProductConfigurator({
       {/* Live Price Breakdown */}
       <div
         aria-live="polite"
-        className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
+        className="rounded-2xl border border-slate-200/90 bg-[#FAF9F6] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
       >
         <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
           <span>Base Unit Price</span>
@@ -827,7 +843,7 @@ export default function ProductConfigurator({
               : `/studio/${product.slug}?qty=${clamped}${brochureParams}`;
             router.push(targetUrl);
           }}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3.5 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(29,78,216,0.5)] transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {navigatingMode === 'studio' ? (
             <>
@@ -837,7 +853,7 @@ export default function ProductConfigurator({
           ) : (
             <>
               <Palette className="h-4 w-4" />
-              <span>Design in 2D Studio</span>
+              <span>Customize in 2D Studio</span>
             </>
           )}
         </button>
@@ -859,7 +875,7 @@ export default function ProductConfigurator({
               : `/studio/${product.slug}?qty=${clamped}${brochureParams}&tab=upload`;
             router.push(targetUrl);
           }}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-blue-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {navigatingMode === 'upload' ? (
             <>
@@ -868,8 +884,8 @@ export default function ProductConfigurator({
             </>
           ) : (
             <>
-              <UploadCloud className="h-4 w-4 text-blue-600" />
-              <span>Upload Print File (PDF/CDR)</span>
+              <UploadCloud className="h-4 w-4 text-blue-700" />
+              <span>Upload Print-Ready File</span>
             </>
           )}
         </button>
