@@ -1,17 +1,24 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
+  Eye,
   FileCode2,
   FileText,
+  Layers,
   Loader2,
   Palette,
+  RotateCcw,
   ShoppingCart,
+  Tag,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import CanvasEditor, { type ExportedPageEntry } from '@/components/CanvasEditor';
 import DirectUploader from '@/components/DirectUploader';
@@ -139,8 +146,11 @@ export default function StudioWorkspace({
   const [confirmedDesign, setConfirmedDesign] =
     useState<ConfirmedDesignState | null>(null);
   const [smartPreviewOpen, setSmartPreviewOpen] = useState(false);
+  const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
   const [preflightApproved, setPreflightApproved] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const externalTriggerExportRef = useRef<(() => Promise<void>) | null>(null);
+  const externalClearRef = useRef<(() => void) | null>(null);
 
   const selectedVariant: ProductVariant | null = useMemo(() => {
     return (
@@ -262,181 +272,492 @@ export default function StudioWorkspace({
     .toLowerCase()
     .endsWith('.pdf');
 
-  return (
-    <div className="mx-auto w-full max-w-7xl overflow-x-hidden px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <Link
-            href={`/products/${product.slug}`}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-blue-600"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Back to {product.name}</span>
-          </Link>
-          <h1 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Customize Artwork &mdash; {product.name}
-          </h1>
+  const productDrawerContent = (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+          Live Unit Price
         </div>
-
-        <div className="flex w-full flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:inline-flex sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('studio')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition ${
-              activeTab === 'studio'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Palette className="h-4 w-4" />
-            <span>2D Canvas Studio</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('upload')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition ${
-              activeTab === 'upload'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <UploadCloud className="h-4 w-4" />
-            <span>Direct File Upload</span>
-          </button>
+        <div className="mt-1 flex items-baseline justify-between gap-2">
+          <span className="text-xl font-extrabold tabular-nums text-zinc-900">
+            {formatINR(pricing.unitRate)}
+          </span>
+          <span className="text-xs font-medium tabular-nums text-zinc-500">
+            {formatINR(pricing.totalAmount)} incl. GST
+          </span>
         </div>
       </div>
 
-      <div className="space-y-6">
-        {/* Full-Width 2D Canvas Studio / Direct Upload Workspace */}
-        <section className="min-w-0 w-full max-w-full overflow-x-hidden">
-          <div className="w-full max-w-full overflow-x-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
+      {availableVariants.length > 0 && (
+        <div>
+          <label
+            htmlFor="studio-product-variant"
+            className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500"
+          >
+            Variant / Size / Finish
+          </label>
+          <div className="space-y-1.5">
+            {availableVariants.map((variant) => {
+              const varText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
+              const incompatibleBrochure =
+                product.category === 'Brochure' &&
+                !isBrochureSizeCompatible(brochureFold, varText);
+              const isSelected = selectedVariant?.id === variant.id;
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  disabled={incompatibleBrochure}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedVariantId(variant.id)}
+                  className={`flex min-h-[44px] w-full flex-col rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${
+                    incompatibleBrochure
+                      ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 opacity-50'
+                      : isSelected
+                      ? 'border-blue-700 bg-blue-50/70 ring-1 ring-blue-700'
+                      : 'border-zinc-200 bg-white hover:border-zinc-300'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 text-xs font-bold text-zinc-900">
+                    <span className="leading-snug">{variant.paper_gsm}</span>
+                    <span className="shrink-0 tabular-nums text-emerald-700">
+                      {incompatibleBrochure
+                        ? 'Incompatible'
+                        : Number(variant.price_modifier) > 0
+                        ? `+${formatINR(Number(variant.price_modifier))}`
+                        : 'Base'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-zinc-600">
+                    {variant.finish}
+                    {variant.dimensions ? ` · ${variant.dimensions}` : ''}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+          Bulk Quantity Slabs
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {sortedSlabs.map((slab) => (
+            <button
+              key={slab.qty}
+              type="button"
+              aria-pressed={quantity === slab.qty}
+              onClick={() => handleSelectQtyPreset(slab.qty)}
+              className={`min-h-[44px] rounded-lg border px-2.5 py-1.5 text-xs font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                quantity === slab.qty
+                  ? 'border-blue-700 bg-blue-50 text-blue-700 ring-1 ring-blue-700'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+              }`}
+            >
+              {slab.qty}
+              {slab.discount_pct > 0 ? ` (-${slab.discount_pct}%)` : ''}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2.5">
+          <label
+            htmlFor="studio-rail-custom-qty"
+            className="mb-1 block text-[11px] font-semibold text-zinc-600"
+          >
+            Custom Qty (min {minSlabQty})
+          </label>
+          <input
+            id="studio-rail-custom-qty"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={qtyInput}
+            onChange={(e) => handleQtyInputChange(e.target.value)}
+            onBlur={handleQtyInputBlur}
+            className="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold tabular-nums text-zinc-900 focus-visible:border-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          />
+        </div>
+      </div>
+    </div>
+  );
+
+  function handleNextAction() {
+    if (activeTab === 'studio') {
+      if (externalTriggerExportRef.current) {
+        void externalTriggerExportRef.current();
+      } else {
+        setSummaryDrawerOpen(true);
+      }
+      return;
+    }
+    setSummaryDrawerOpen(true);
+  }
+
+  return (
+    <div className="flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#F4F4F5] lg:h-dvh lg:w-screen lg:overflow-hidden">
+      {/* Slim Dedicated Studio Top Bar (h-12 mobile / h-14 desktop) */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-zinc-200 bg-white px-2 sm:gap-2 sm:px-4 lg:h-14">
+        {/* Left: Back + Mode Switcher / Brand */}
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+          <Link
+            href={`/products/${product.slug}`}
+            aria-label={`Back to ${product.name}`}
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 lg:min-h-[40px] lg:min-w-[40px] lg:border lg:border-zinc-200"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+
+          {/* Mobile compact mode toggle icon */}
+          <button
+            type="button"
+            onClick={() =>
+              setActiveTab(activeTab === 'studio' ? 'upload' : 'studio')
+            }
+            aria-label={
+              activeTab === 'studio'
+                ? 'Switch to Direct Upload'
+                : 'Switch to 2D Studio'
+            }
+            title={
+              activeTab === 'studio'
+                ? 'Switch to Direct Upload'
+                : 'Switch to 2D Studio'
+            }
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-blue-700 transition hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 md:hidden"
+          >
             {activeTab === 'studio' ? (
-              <CanvasEditor
-                canvasWidthPx={product.canvas_width_px}
-                canvasHeightPx={product.canvas_height_px}
-                productSlug={product.slug}
-                productName={product.name}
-                productCategory={product.category}
-                variantDimensions={selectedVariant?.dimensions ?? null}
-                variantLabel={
-                  selectedVariant
-                    ? `${selectedVariant.paper_gsm} · ${selectedVariant.finish}`
-                    : null
-                }
-                brochureFold={brochureFold}
-                brochureSide={brochureSide}
-                envelopeSide={envelopeSide}
-                initialTemplate={initialTemplate}
-                initialColorwayId={initialColorwayId}
-                initialShape={initialShape}
-                onBrochureFoldChange={(nextFold) => {
-                  setBrochureFold(nextFold);
-                  if (
-                    selectedVariant &&
-                    !isBrochureSizeCompatible(
-                      nextFold,
-                      `${selectedVariant.dimensions ?? ''} ${selectedVariant.paper_gsm} ${selectedVariant.finish}`
-                    )
-                  ) {
-                    const compatible = availableVariants.find((v) =>
-                      isBrochureSizeCompatible(
-                        nextFold,
-                        `${v.dimensions ?? ''} ${v.paper_gsm} ${v.finish}`
-                      )
-                    );
-                    if (compatible) setSelectedVariantId(compatible.id);
-                  }
-                }}
-                onBrochureSideChange={setBrochureSide}
-                onEnvelopeSideChange={setEnvelopeSide}
-                onCarryBagBackChange={(enabled) => {
-                  const match = availableVariants.find((v) => {
-                    const txt = `${v.paper_gsm} ${v.finish} ${v.dimensions ?? ''}`.toLowerCase();
-                    const isDouble =
-                      txt.includes('both') ||
-                      txt.includes('double') ||
-                      txt.includes('back');
-                    return enabled ? isDouble : !isDouble;
-                  });
-                  if (match) {
-                    setSelectedVariantId(match.id);
-                  }
-                }}
-                onSwitchToUploadTab={() => setActiveTab('upload')}
-                templatePngUrl={product.template_png_url ?? null}
-                initialCanvasJson={activeReEditCanvasJson}
-                onDesignConfirmed={(result) => {
-                  setAddedFeedback(false);
-                  setPreflightApproved(false);
-                  setConfirmedDesign({
-                    designFileUrl: result.print_file_url,
-                    designFileName: result.designFileName,
-                    rawArtworkUrl: result.rawArtworkUrl,
-                    rawArtworkFileName: result.rawArtworkFileName,
-                    referenceProofUrl: result.referenceProofUrl,
-                    referenceProofFileName: result.referenceProofFileName,
-                    designSource: 'studio',
-                    previewThumbnailUrl: result.previewThumbnailUrl,
-                    canvasJson: result.canvas_json,
-                    exportedPages: result.exportedPages,
-                    shapeMask: result.shapeMask ?? null,
-                    preflight: result.preflight,
-                  });
-                  setSmartPreviewOpen(true);
-                }}
-              />
+              <UploadCloud className="h-4 w-4" />
             ) : (
-              <DirectUploader
-                productSlug={product.slug}
-                productCategory={product.category}
-                variantLabel={
-                  selectedVariant
-                    ? `${selectedVariant.paper_gsm} · ${selectedVariant.finish}`
-                    : null
-                }
-                onUploadConfirmed={(result) => {
-                  setAddedFeedback(false);
-                  setPreflightApproved(true);
-                  setConfirmedDesign({
-                    designFileUrl: result.designFileUrl,
-                    designFileName: result.designFileName,
-                    designSource: 'upload',
-                    previewThumbnailUrl: result.previewThumbnailUrl,
-                    canvasJson: null,
-                  });
-                }}
-              />
+              <Palette className="h-4 w-4" />
+            )}
+          </button>
+
+          <span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-blue-600 to-blue-800 text-white lg:flex">
+            <Layers className="h-3.5 w-3.5" />
+          </span>
+
+          <div className="min-w-0">
+            <h1 className="truncate text-xs font-bold tracking-tight text-zinc-900 sm:text-sm">
+              {product.name}
+            </h1>
+            {selectedVariant?.dimensions && (
+              <p className="hidden truncate text-[11px] tabular-nums text-zinc-500 md:block">
+                {selectedVariant.dimensions}
+              </p>
             )}
           </div>
-        </section>
 
-        {/* Bottom Horizontal Bar: Print Job Summary, Configuration & Add to Cart */}
-        <section
-          aria-label="Print Job Summary"
-          className="min-w-0 w-full max-w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h2 className="text-base font-bold text-slate-900">
-              Print Job Summary
-            </h2>
-            <span className="text-xs font-medium text-slate-500">
-              {product.name}
-              {selectedVariant?.dimensions ? ` · ${selectedVariant.dimensions}` : ''}
-            </span>
+          <div className="ml-1 hidden shrink-0 items-center rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 md:inline-flex">
+            <button
+              type="button"
+              onClick={() => setActiveTab('studio')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeTab === 'studio'
+                  ? 'bg-white text-zinc-900 shadow-sm'
+                  : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span>2D Studio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('upload')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeTab === 'upload'
+                  ? 'bg-white text-zinc-900 shadow-sm'
+                  : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>Direct Upload</span>
+            </button>
           </div>
+        </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
-            {/* Column 1: Variant & Dimensions + Attached Print File */}
-            <div className="min-w-0 space-y-4">
+        {/* Center: Clear / Reset (Desktop) */}
+        {activeTab === 'studio' && (
+          <button
+            type="button"
+            onClick={() => externalClearRef.current?.()}
+            className="hidden items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 xl:inline-flex"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Clear / Reset</span>
+          </button>
+        )}
+
+        {/* Right: Mobile Price Tag Icon / Desktop Preview + Price Pill + Next CTA */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setSummaryDrawerOpen(true)}
+            aria-label={`View price summary: ${formatINR(pricing.totalAmount)}`}
+            title={`${formatINR(pricing.totalAmount)} (${pricing.quantity} pcs)`}
+            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:hidden"
+          >
+            <Tag className="h-4 w-4 text-blue-700" />
+            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-600" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSummaryDrawerOpen(true)}
+            className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:inline-flex"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span>Preview</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSummaryDrawerOpen(true)}
+            className="hidden min-h-[38px] items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-bold tabular-nums text-zinc-900 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:inline-flex"
+          >
+            <span>{formatINR(pricing.totalAmount)}</span>
+            <span className="text-[11px] font-medium text-zinc-500">
+              ({pricing.quantity})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleNextAction}
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 sm:min-h-[38px] sm:gap-1.5 sm:px-4"
+          >
+            <span>Next</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Edge-to-Edge Studio / Upload Area */}
+      {activeTab === 'studio' ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <CanvasEditor
+            canvasWidthPx={product.canvas_width_px}
+            canvasHeightPx={product.canvas_height_px}
+            productSlug={product.slug}
+            productName={product.name}
+            productCategory={product.category}
+            variantDimensions={selectedVariant?.dimensions ?? null}
+            variantLabel={
+              selectedVariant
+                ? `${selectedVariant.paper_gsm} · ${selectedVariant.finish}`
+                : null
+            }
+            brochureFold={brochureFold}
+            brochureSide={brochureSide}
+            envelopeSide={envelopeSide}
+            initialTemplate={initialTemplate}
+            initialColorwayId={initialColorwayId}
+            initialShape={initialShape}
+            studioShellMode
+            productSlot={productDrawerContent}
+            externalTriggerExportRef={externalTriggerExportRef}
+            externalClearRef={externalClearRef}
+            onBrochureFoldChange={(nextFold) => {
+              setBrochureFold(nextFold);
+              if (
+                selectedVariant &&
+                !isBrochureSizeCompatible(
+                  nextFold,
+                  `${selectedVariant.dimensions ?? ''} ${selectedVariant.paper_gsm} ${selectedVariant.finish}`
+                )
+              ) {
+                const compatible = availableVariants.find((v) =>
+                  isBrochureSizeCompatible(
+                    nextFold,
+                    `${v.dimensions ?? ''} ${v.paper_gsm} ${v.finish}`
+                  )
+                );
+                if (compatible) setSelectedVariantId(compatible.id);
+              }
+            }}
+            onBrochureSideChange={setBrochureSide}
+            onEnvelopeSideChange={setEnvelopeSide}
+            onCarryBagBackChange={(enabled) => {
+              const match = availableVariants.find((v) => {
+                const txt = `${v.paper_gsm} ${v.finish} ${v.dimensions ?? ''}`.toLowerCase();
+                const isDouble =
+                  txt.includes('both') ||
+                  txt.includes('double') ||
+                  txt.includes('back');
+                return enabled ? isDouble : !isDouble;
+              });
+              if (match) {
+                setSelectedVariantId(match.id);
+              }
+            }}
+            onSwitchToUploadTab={() => setActiveTab('upload')}
+            templatePngUrl={product.template_png_url ?? null}
+            initialCanvasJson={activeReEditCanvasJson}
+            onDesignConfirmed={(result) => {
+              setAddedFeedback(false);
+              setPreflightApproved(false);
+              setConfirmedDesign({
+                designFileUrl: result.print_file_url,
+                designFileName: result.designFileName,
+                rawArtworkUrl: result.rawArtworkUrl,
+                rawArtworkFileName: result.rawArtworkFileName,
+                referenceProofUrl: result.referenceProofUrl,
+                referenceProofFileName: result.referenceProofFileName,
+                designSource: 'studio',
+                previewThumbnailUrl: result.previewThumbnailUrl,
+                canvasJson: result.canvas_json,
+                exportedPages: result.exportedPages,
+                shapeMask: result.shapeMask ?? null,
+                preflight: result.preflight,
+              });
+              setSmartPreviewOpen(true);
+            }}
+          />
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-8">
+          <div className="mx-auto max-w-3xl rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-6">
+            <DirectUploader
+              productSlug={product.slug}
+              productCategory={product.category}
+              variantLabel={
+                selectedVariant
+                  ? `${selectedVariant.paper_gsm} · ${selectedVariant.finish}`
+                  : null
+              }
+              onUploadConfirmed={(result) => {
+                setAddedFeedback(false);
+                setPreflightApproved(true);
+                setConfirmedDesign({
+                  designFileUrl: result.designFileUrl,
+                  designFileName: result.designFileName,
+                  designSource: 'upload',
+                  previewThumbnailUrl: result.previewThumbnailUrl,
+                  canvasJson: null,
+                });
+                setSummaryDrawerOpen(true);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Unified Slide-Over Job Summary & Qty Drawer (Desktop Right / Mobile Bottom Sheet) */}
+      {summaryDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-end bg-slate-950/45 backdrop-blur-[2px] lg:items-stretch"
+          onClick={() => setSummaryDrawerOpen(false)}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Job Summary and Quantity"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-200 bg-white shadow-2xl lg:h-full lg:max-h-none lg:w-96 lg:rounded-none lg:border-l lg:border-t-0"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-bold text-zinc-900">
+                  Job Summary &amp; Quantity
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  {product.name}
+                  {selectedVariant?.dimensions ? ` · ${selectedVariant.dimensions}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSummaryDrawerOpen(false)}
+                aria-label="Close summary drawer"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Preview Thumbnail & DPI Preflight Badge */}
+              <div>
+                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Design Preview &amp; Preflight
+                </div>
+                {confirmedDesign ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                    <div className="flex items-start gap-3">
+                      {confirmedDesign.previewThumbnailUrl ? (
+                        <img
+                          src={confirmedDesign.previewThumbnailUrl}
+                          alt={confirmedDesign.designFileName}
+                          className="h-16 w-16 shrink-0 rounded-lg border border-emerald-200 bg-white object-contain"
+                          style={getShapePreviewStyle(confirmedDesign.shapeMask)}
+                        />
+                      ) : (
+                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700">
+                          {isConfirmedCdr ? (
+                            <FileCode2 className="h-7 w-7" />
+                          ) : (
+                            <FileText className="h-7 w-7 text-blue-600" />
+                          )}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span>
+                            {confirmedDesign.designSource === 'studio'
+                              ? '3x Studio PNG Ready'
+                              : isConfirmedCdr
+                              ? 'CorelDRAW (.CDR) Ready'
+                              : isConfirmedPdf
+                              ? 'Print PDF Ready'
+                              : 'Artwork Ready'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs font-medium text-zinc-700">
+                          {confirmedDesign.designFileName}
+                        </p>
+                        {confirmedDesign.preflight &&
+                          confirmedDesign.preflight.lowDpiImages.length > 0 && (
+                            <div className="mt-1 inline-flex items-center gap-1 rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
+                              <AlertTriangle className="h-3 w-3" />
+                              <span>
+                                {confirmedDesign.preflight.lowDpiImages.length} low-DPI image(s)
+                              </span>
+                            </div>
+                          )}
+                        {confirmedDesign.exportedPages &&
+                          confirmedDesign.exportedPages.length > 1 && (
+                            <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                              {confirmedDesign.exportedPages.length} sides/pages exported
+                            </p>
+                          )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-3.5 text-xs text-zinc-600">
+                    {activeTab === 'studio'
+                      ? 'Click "Next →" in the top bar to generate your Dual-File 3x print proof before adding to cart.'
+                      : 'Upload your .pdf, .png, .jpg, or .cdr artwork to attach it to this job.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Variant Selector */}
               {availableVariants.length > 0 && (
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <label
+                    htmlFor="drawer-variant-select"
+                    className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500"
+                  >
                     Selected Variant
                   </label>
                   <select
+                    id="drawer-variant-select"
                     value={selectedVariant?.id ?? ''}
                     onChange={(e) => setSelectedVariantId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                    className="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 focus-visible:border-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     {availableVariants.map((variant) => {
                       const varText = `${variant.dimensions ?? ''} ${variant.paper_gsm} ${variant.finish}`;
@@ -460,142 +781,88 @@ export default function StudioWorkspace({
                       );
                     })}
                   </select>
-                  {selectedVariant?.dimensions && (
-                    <p className="mt-1 text-xs text-slate-500">
-                      Dimensions: {selectedVariant.dimensions}
-                    </p>
-                  )}
                 </div>
               )}
 
+              {/* Quantity Slabs & Custom Qty (G3-1) */}
               <div>
-                <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Attached Print File
+                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Quantity Slabs
                 </div>
-                {confirmedDesign ? (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-                    <div className="flex items-start gap-3">
-                      {confirmedDesign.previewThumbnailUrl ? (
-                        <img
-                          src={confirmedDesign.previewThumbnailUrl}
-                          alt={confirmedDesign.designFileName}
-                          className="h-14 w-14 shrink-0 rounded-lg border border-emerald-200 bg-white object-contain"
-                          style={getShapePreviewStyle(confirmedDesign.shapeMask)}
-                        />
-                      ) : (
-                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700">
-                          {isConfirmedCdr ? (
-                            <FileCode2 className="h-7 w-7" />
-                          ) : (
-                            <FileText className="h-7 w-7 text-blue-600" />
-                          )}
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                          <CheckCircle2 className="h-4 w-4 shrink-0" />
-                          <span>
-                            {confirmedDesign.designSource === 'studio'
-                              ? '3x Studio PNG Ready'
-                              : isConfirmedCdr
-                              ? 'CorelDRAW (.CDR) Ready'
-                              : isConfirmedPdf
-                              ? 'Print PDF Ready'
-                              : 'Artwork Ready'}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs font-medium text-slate-700">
-                          {confirmedDesign.designFileName}
-                        </p>
-                        {confirmedDesign.exportedPages &&
-                          confirmedDesign.exportedPages.length > 1 && (
-                            <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
-                              {confirmedDesign.exportedPages.length} sides/pages exported
-                            </p>
-                          )}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5 text-xs text-slate-500">
-                    {activeTab === 'studio'
-                      ? 'Customize your design and click "Confirm Design (Export 3x PNG)" to attach artwork.'
-                      : 'Drop your .pdf, .png, .jpg, or .cdr file and click "Confirm & Upload Print File".'}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Column 2: Quantity & Bulk Slabs */}
-            <div className="min-w-0">
-              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
-                Quantity
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {sortedSlabs.map((slab) => (
-                  <button
-                    key={slab.qty}
-                    type="button"
-                    onClick={() => handleSelectQtyPreset(slab.qty)}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                      quantity === slab.qty
-                        ? 'border-blue-600 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
+                <div className="flex flex-wrap gap-1.5">
+                  {sortedSlabs.map((slab) => (
+                    <button
+                      key={slab.qty}
+                      type="button"
+                      aria-pressed={quantity === slab.qty}
+                      onClick={() => handleSelectQtyPreset(slab.qty)}
+                      className={`min-h-[44px] rounded-lg border px-3 py-1.5 text-xs font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        quantity === slab.qty
+                          ? 'border-blue-700 bg-blue-50 text-blue-700 ring-1 ring-blue-700'
+                          : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {slab.qty}
+                      {slab.discount_pct > 0 ? ` (-${slab.discount_pct}%)` : ''}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2.5">
+                  <label
+                    htmlFor="drawer-custom-qty"
+                    className="mb-1 block text-[11px] font-semibold text-zinc-600"
                   >
-                    {slab.qty}
-                    {slab.discount_pct > 0 ? ` (-${slab.discount_pct}%)` : ''}
-                  </button>
-                ))}
+                    Custom Qty (min {minSlabQty})
+                  </label>
+                  <input
+                    id="drawer-custom-qty"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={qtyInput}
+                    onChange={(e) => handleQtyInputChange(e.target.value)}
+                    onBlur={handleQtyInputBlur}
+                    className="min-h-[44px] w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold tabular-nums text-zinc-900 focus-visible:border-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  />
+                </div>
               </div>
-              <div className="mt-2.5">
-                <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-                  Custom Qty (min {minSlabQty})
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={qtyInput}
-                  onChange={(e) => handleQtyInputChange(e.target.value)}
-                  onBlur={handleQtyInputBlur}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-            </div>
 
-            {/* Column 3: Pricing Summary, Total & CTA */}
-            <div className="min-w-0 space-y-3">
-              <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
-                <div className="flex justify-between text-slate-600">
+              {/* Live Price Breakdown */}
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-[#FAF9F6] p-4 text-sm">
+                <div className="flex justify-between gap-2 text-zinc-600">
                   <span>Unit Rate</span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold tabular-nums text-zinc-900">
                     {formatINR(pricing.unitRate)}
                   </span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal ({pricing.quantity} pcs)</span>
-                  <span className="font-semibold text-slate-900">
+                <div className="flex justify-between gap-2 text-zinc-600">
+                  <span className="tabular-nums">Subtotal ({pricing.quantity} pcs)</span>
+                  <span className="font-semibold tabular-nums text-zinc-900">
                     {formatINR(pricing.subtotal)}
                   </span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>GST (18%)</span>
-                  <span className="font-semibold text-slate-900">
+                <div className="flex justify-between gap-2 text-zinc-600">
+                  <span>18% GST</span>
+                  <span className="font-semibold tabular-nums text-zinc-900">
                     {formatINR(pricing.gstAmount)}
                   </span>
                 </div>
-                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
+                <div className="flex justify-between gap-2 border-t border-zinc-200 pt-2.5 text-base font-extrabold text-zinc-900">
                   <span>Total</span>
-                  <span>{formatINR(pricing.totalAmount)}</span>
+                  <span className="tabular-nums">{formatINR(pricing.totalAmount)}</span>
                 </div>
               </div>
+            </div>
 
+            <div className="shrink-0 space-y-2 border-t border-zinc-200 bg-white p-4">
               {confirmedDesign && confirmedDesign.designSource === 'studio' && (
                 <button
                   type="button"
-                  onClick={() => setSmartPreviewOpen(true)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
+                  onClick={() => {
+                    setSummaryDrawerOpen(false);
+                    setSmartPreviewOpen(true);
+                  }}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
                 >
                   <span>
                     {preflightApproved
@@ -613,11 +880,11 @@ export default function StudioWorkspace({
                   (confirmedDesign.designSource === 'studio' && !preflightApproved)
                 }
                 onClick={handleAddToCart}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-zinc-300"
               >
                 {addedFeedback ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                     <span>Redirecting to Cart...</span>
                   </>
                 ) : (
@@ -632,9 +899,9 @@ export default function StudioWorkspace({
                 )}
               </button>
             </div>
-          </div>
-        </section>
-      </div>
+          </aside>
+        </div>
+      )}
 
       {/* Module 11 & 12: Smart Preview & Preflight Approval Modal */}
       {confirmedDesign && (

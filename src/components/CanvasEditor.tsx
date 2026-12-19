@@ -14,12 +14,17 @@ import {
 } from 'fabric';
 import {
   AlertTriangle,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   Bold,
   BookOpen,
+  Box,
   CalendarDays,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   Grid3X3,
@@ -28,6 +33,7 @@ import {
   Italic,
   Layers,
   Loader2,
+  Lock,
   Minus,
   MousePointer2,
   Move,
@@ -36,11 +42,15 @@ import {
   RotateCcw,
   Ruler,
   Scissors,
+  Search,
   Shapes,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Type,
+  Unlock,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import { checkCatalogueBindingRule } from '@/config/compatibilityMatrix';
 import {
@@ -131,7 +141,79 @@ interface CanvasEditorProps {
   templatePngUrl?: string | null;
   initialCanvasJson?: Record<string, unknown> | null;
   onDesignConfirmed: (result: CanvasConfirmResult) => void;
+  studioShellMode?: boolean;
+  productSlot?: React.ReactNode;
+  externalTriggerExportRef?: React.MutableRefObject<(() => Promise<void>) | null>;
+  externalClearRef?: React.MutableRefObject<(() => void) | null>;
 }
+
+type StudioRailTab =
+  | 'product'
+  | 'text'
+  | 'fonts'
+  | 'uploads'
+  | 'background'
+  | 'guides'
+  | null;
+
+type FontCategory = 'Traditional' | 'Modern' | 'Script';
+
+const CURATED_GOOGLE_FONTS: { name: string; category: FontCategory }[] = [
+  { name: 'Inter', category: 'Modern' },
+  { name: 'Playfair Display', category: 'Traditional' },
+  { name: 'Merriweather', category: 'Traditional' },
+  { name: 'Lora', category: 'Traditional' },
+  { name: 'Oswald', category: 'Modern' },
+  { name: 'Montserrat', category: 'Modern' },
+  { name: 'Poppins', category: 'Modern' },
+  { name: 'Bebas Neue', category: 'Modern' },
+  { name: 'Dancing Script', category: 'Script' },
+  { name: 'Pacifico', category: 'Script' },
+  { name: 'Great Vibes', category: 'Script' },
+  { name: 'Libre Baskerville', category: 'Traditional' },
+  { name: 'Raleway', category: 'Modern' },
+  { name: 'Roboto Slab', category: 'Traditional' },
+  { name: 'Abril Fatface', category: 'Traditional' },
+];
+
+const loadedGoogleFonts = new Set<string>(['Inter']);
+
+function loadGoogleFont(fontName: string, onLoaded?: () => void) {
+  if (typeof document === 'undefined' || !fontName) return;
+  if (loadedGoogleFonts.has(fontName)) {
+    onLoaded?.();
+    return;
+  }
+  const encoded = encodeURIComponent(fontName).replace(/%20/g, '+');
+  const linkId = `pf-gfont-${encoded.toLowerCase()}`;
+  if (!document.getElementById(linkId)) {
+    const link = document.createElement('link');
+    link.id = linkId;
+    link.rel = 'stylesheet';
+    link.href = `https://fonts.googleapis.com/css2?family=${encoded}:ital,wght@0,400;0,700;1,400&display=swap`;
+    document.head.appendChild(link);
+  }
+  loadedGoogleFonts.add(fontName);
+  if (typeof document.fonts !== 'undefined' && document.fonts.load) {
+    document.fonts
+      .load(`16px "${fontName}"`)
+      .then(() => onLoaded?.())
+      .catch(() => onLoaded?.());
+  } else {
+    onLoaded?.();
+  }
+}
+
+const STUDIO_BG_SWATCHES: { name: string; hex: string }[] = [
+  { name: 'Pure White', hex: '#FFFFFF' },
+  { name: 'Warm Alabaster', hex: '#FAF9F6' },
+  { name: 'Studio Gray', hex: '#F4F4F5' },
+  { name: 'Obsidian', hex: '#090D16' },
+  { name: 'Royal Navy', hex: '#1E3A8A' },
+  { name: 'Soft Cream', hex: '#FEF3C7' },
+  { name: 'Mint Wash', hex: '#ECFDF5' },
+  { name: 'Blush', hex: '#FEE2E2' },
+];
 
 const FONT_FAMILIES = [
   'Inter',
@@ -829,6 +911,10 @@ export default function CanvasEditor({
   templatePngUrl = null,
   initialCanvasJson = null,
   onDesignConfirmed,
+  studioShellMode = false,
+  productSlot,
+  externalTriggerExportRef,
+  externalClearRef,
 }: CanvasEditorProps) {
   const makeItYoursDraft = useCartStore((s) => s.makeItYoursDraft);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -898,6 +984,16 @@ export default function CanvasEditor({
   const [fontSize, setFontSize] = useState(42);
   const [isBold, setIsBold] = useState(false);
   const [isItalic, setIsItalic] = useState(false);
+  const [textAlign, setTextAlign] = useState<'left' | 'center' | 'right'>('left');
+  const [isLocked, setIsLocked] = useState(false);
+  const [leftTab, setLeftTab] = useState<StudioRailTab>(null);
+  const [mobilePagesOpen, setMobilePagesOpen] = useState(false);
+  const [fontSearch, setFontSearch] = useState('');
+  const [fontFilter, setFontFilter] = useState<'all' | 'project' | FontCategory>('all');
+  const [textLayers, setTextLayers] = useState<
+    { idx: number; text: string; fontFamily: string }[]
+  >([]);
+  const [projectFonts, setProjectFonts] = useState<string[]>(['Inter']);
   const [fillColor, setFillColor] = useState('#0f172a');
   const [bgColor, setBgColor] = useState('#ffffff');
   const [objectCount, setObjectCount] = useState(0);
@@ -1113,6 +1209,7 @@ export default function CanvasEditor({
     }
 
     setHasSelection(true);
+    setIsLocked(Boolean(active.lockMovementX && active.lockMovementY));
     if (typeof active.fill === 'string' && active.fill.startsWith('#')) {
       setFillColor(active.fill);
     }
@@ -1124,6 +1221,10 @@ export default function CanvasEditor({
       setFontSize(Math.round(active.fontSize ?? 42));
       setIsBold(active.fontWeight === 'bold' || active.fontWeight === 700);
       setIsItalic(active.fontStyle === 'italic');
+      const align = active.textAlign;
+      setTextAlign(
+        align === 'center' || align === 'right' ? align : 'left'
+      );
     } else {
       setSelectedIsText(false);
       setTextValue('');
@@ -1526,6 +1627,23 @@ export default function CanvasEditor({
       .getObjects()
       .filter((obj) => !isNonUserCanvasObject(obj));
     setObjectCount(userObjects.length);
+    const nextTextLayers: { idx: number; text: string; fontFamily: string }[] = [];
+    const nextFonts = new Set<string>();
+    userObjects.forEach((obj, idx) => {
+      if (isTextObject(obj)) {
+        const f = obj.fontFamily ?? 'Inter';
+        nextTextLayers.push({
+          idx,
+          text: obj.text ?? '',
+          fontFamily: f,
+        });
+        nextFonts.add(f);
+      }
+    });
+    setTextLayers(nextTextLayers);
+    if (nextFonts.size > 0) {
+      setProjectFonts(Array.from(nextFonts));
+    }
   }, []);
 
   function setMockupEditMode(enabled: boolean) {
@@ -2831,15 +2949,136 @@ export default function CanvasEditor({
   function handleFontFamilyChange(nextFont: string) {
     setFontFamily(nextFont);
     const canvas = fabricRef.current;
+    loadGoogleFont(nextFont, () => {
+      const c = fabricRef.current;
+      if (c) {
+        c.requestRenderAll();
+      }
+    });
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (isTextObject(active)) {
       hasUserEditedRef.current = true;
       active.set('fontFamily', nextFont);
       clampObjectToBounds(active, getInteractiveClampBounds(canvas));
+      keepBleedGuideOnTop(canvas);
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
+  }
+
+  function handleTextAlignChange(nextAlign: 'left' | 'center' | 'right') {
+    setTextAlign(nextAlign);
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
+      active.set('textAlign', nextAlign);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    }
+  }
+
+  function handleToggleLock() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || isNonUserCanvasObject(active)) return;
+    const nextLocked = !(active.lockMovementX && active.lockMovementY);
+    active.set({
+      lockMovementX: nextLocked,
+      lockMovementY: nextLocked,
+      lockScalingX: nextLocked,
+      lockScalingY: nextLocked,
+      lockRotation: nextLocked,
+      hasControls: !nextLocked,
+    });
+    setIsLocked(nextLocked);
+    canvas.requestRenderAll();
+  }
+
+  async function handleDuplicateSelected() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || isNonUserCanvasObject(active)) return;
+    try {
+      const cloned = await active.clone(SERIALIZE_EXTRA_PROPS);
+      cloned.set({
+        left: (active.left ?? 0) + 16,
+        top: (active.top ?? 0) + 16,
+        lockMovementX: false,
+        lockMovementY: false,
+        lockScalingX: false,
+        lockScalingY: false,
+        lockRotation: false,
+        hasControls: true,
+      });
+      canvas.add(cloned);
+      clampObjectToBounds(cloned, getInteractiveClampBounds(canvas));
+      canvas.setActiveObject(cloned);
+      keepBleedGuideOnTop(canvas);
+      syncSelectionState(canvas);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    } catch {
+      // Ignore clone error
+    }
+  }
+
+  function handleSelectTextLayer(layerIdx: number) {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const userObjects = canvas
+      .getObjects()
+      .filter((obj) => !isNonUserCanvasObject(obj));
+    const target = userObjects[layerIdx];
+    if (!target || !isTextObject(target)) return;
+    canvas.setActiveObject(target);
+    syncSelectionState(canvas);
+    canvas.requestRenderAll();
+  }
+
+  function handleUpdateTextLayer(layerIdx: number, value: string) {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const userObjects = canvas
+      .getObjects()
+      .filter((obj) => !isNonUserCanvasObject(obj));
+    const target = userObjects[layerIdx];
+    if (!target || !isTextObject(target)) return;
+    hasUserEditedRef.current = true;
+    (target as TaggedFabricObject).isStarterSubtitle = false;
+    target.set('text', value);
+    if (canvas.getActiveObject() === target) {
+      setTextValue(value);
+    }
+    clampObjectToBounds(target, getInteractiveClampBounds(canvas));
+    keepBleedGuideOnTop(canvas);
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
+  }
+
+  function handleDeleteTextLayer(layerIdx: number) {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const userObjects = canvas
+      .getObjects()
+      .filter((obj) => !isNonUserCanvasObject(obj));
+    const target = userObjects[layerIdx];
+    if (!target) return;
+    canvas.remove(target);
+    if (canvas.getActiveObject() === target) {
+      canvas.discardActiveObject();
+      setHasSelection(false);
+      setSelectedIsText(false);
+      setTextValue('');
+    }
+    keepBleedGuideOnTop(canvas);
+    evaluateCanvasDpiAndPreflight(canvas);
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
   }
 
   function handleFontSizeChange(nextSize: number) {
@@ -3699,6 +3938,1139 @@ export default function CanvasEditor({
 
   const showMinimalDiaryToolbar = isDiary || (isMonoCarton && monoCartonMode === 'mode-a');
   const previewShapeStyle = getShapePreviewStyle(dieCutShape);
+
+  if (externalTriggerExportRef) {
+    externalTriggerExportRef.current = handleConfirmDesign;
+  }
+  if (externalClearRef) {
+    externalClearRef.current = handleClearCanvas;
+  }
+
+  const outerDimLabel = marginGeometry.trimWidthMm
+    ? `${(marginGeometry.trimWidthMm / 10).toFixed(1)}cm × ${(marginGeometry.trimHeightMm / 10).toFixed(1)}cm`
+    : variantDimensions || `${canvasWidthPx} × ${canvasHeightPx} px`;
+
+  const filteredFonts = CURATED_GOOGLE_FONTS.filter((f) => {
+    const matchesSearch = f.name
+      .toLowerCase()
+      .includes(fontSearch.trim().toLowerCase());
+    if (!matchesSearch) return false;
+    if (fontFilter === 'all') return true;
+    if (fontFilter === 'project') {
+      return projectFonts.some(
+        (pf) => pf.toLowerCase() === f.name.toLowerCase()
+      );
+    }
+    return f.category === fontFilter;
+  });
+
+  const activeDpiLabel =
+    dpiFindings.low.length > 0
+      ? { text: `${dpiFindings.low[0].dpi} DPI (Low)`, cls: 'bg-red-50 text-red-700 border-red-200' }
+      : dpiFindings.medium.length > 0
+      ? { text: `${dpiFindings.medium[0].dpi} DPI (Med)`, cls: 'bg-amber-50 text-amber-800 border-amber-200' }
+      : { text: '300+ DPI OK', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+
+  const RAIL_ITEMS: {
+    id: Exclude<StudioRailTab, null>;
+    label: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'product', label: 'Product', Icon: Box },
+    { id: 'text', label: 'Text', Icon: Type },
+    { id: 'fonts', label: 'Fonts', Icon: Sparkles },
+    { id: 'uploads', label: 'Uploads', Icon: ImagePlus },
+    { id: 'background', label: 'BG', Icon: Palette },
+    { id: 'guides', label: 'Guides', Icon: SlidersHorizontal },
+  ];
+
+  if (studioShellMode) {
+    return (
+      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#F4F4F5] lg:flex-row">
+        {/* Shared Hidden Upload Input */}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={handleLogoUpload}
+          className="hidden"
+        />
+
+        {/* Desktop Left Icon Rail (w-20) */}
+        <nav
+          aria-label="Studio Tools Rail"
+          className="relative z-40 hidden w-20 shrink-0 flex-col items-center gap-1 border-r border-zinc-200 bg-white py-2 lg:flex"
+        >
+          {RAIL_ITEMS.map(({ id, label, Icon }) => {
+            const active = leftTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setLeftTab((prev) => (prev === id ? null : id))}
+                className={`flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  active
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Click-Outside Backdrop (Desktop Overlay & Mobile Bottom Sheet) */}
+        {leftTab !== null && (
+          <div
+            aria-hidden="true"
+            onClick={() => setLeftTab(null)}
+            className="fixed inset-x-0 bottom-16 top-0 z-30 bg-zinc-900/25 backdrop-blur-[2px] lg:absolute lg:inset-0 lg:left-20 lg:z-20 lg:bg-zinc-900/10 lg:backdrop-blur-[1px]"
+          />
+        )}
+
+        {/* Floating Overlay Drawer (Desktop absolute next to w-20 rail / Mobile Bottom Sheet) */}
+        {leftTab !== null && (
+          <aside
+            aria-label={`${leftTab} drawer`}
+            className="fixed inset-x-0 bottom-16 z-40 flex max-h-[60dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-200 bg-white shadow-2xl lg:absolute lg:bottom-3 lg:left-[88px] lg:right-auto lg:top-3 lg:z-30 lg:max-h-none lg:w-72 lg:rounded-2xl lg:border lg:border-zinc-200 lg:bg-white/95 lg:shadow-[8px_0_30px_-8px_rgba(9,13,22,0.16)] lg:backdrop-blur-md"
+          >
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200 px-4">
+              <span className="text-xs font-bold uppercase tracking-wider text-zinc-800">
+                {leftTab === 'background' ? 'Background' : leftTab}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLeftTab(null)}
+                aria-label="Close panel"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              {leftTab === 'product' && productSlot}
+
+              {leftTab === 'text' && (
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    onClick={handleAddText}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Add text</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab('fonts')}
+                    className="inline-flex min-h-[40px] w-full items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+                  >
+                    <span>Font: {fontFamily}</span>
+                    <span className="font-bold text-blue-700">Browse Fonts</span>
+                  </button>
+
+                  {schemaFields.length > 0 && (
+                    <div className="space-y-2 border-t border-zinc-100 pt-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                        Template Text Fields
+                      </div>
+                      {schemaFields.map((field) => (
+                        <label
+                          key={field.key}
+                          onMouseEnter={() => handleSchemaFieldHover(field.key)}
+                          onMouseLeave={() => handleSchemaFieldHover(null)}
+                          className="block space-y-1 text-xs"
+                        >
+                          <span className="font-semibold text-zinc-700">
+                            {field.label}
+                          </span>
+                          <input
+                            type="text"
+                            value={schemaValues[field.key] ?? ''}
+                            onFocus={() => handleSchemaFieldHover(field.key)}
+                            onBlur={() => handleSchemaFieldHover(null)}
+                            onChange={(e) =>
+                              handleSchemaFieldChange(field.key, e.target.value)
+                            }
+                            placeholder={field.defaultValue}
+                            className="min-h-[40px] w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 focus-visible:border-blue-600 focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 border-t border-zinc-100 pt-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Canvas Text Layers ({textLayers.length})
+                    </div>
+                    {textLayers.length === 0 ? (
+                      <p className="text-xs text-zinc-500">
+                        No text layers yet. Click &ldquo;Add text&rdquo; to start.
+                      </p>
+                    ) : (
+                      textLayers.map((layer) => (
+                        <div
+                          key={layer.idx}
+                          className="group flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 p-1.5 focus-within:border-blue-600 focus-within:bg-white"
+                        >
+                          <input
+                            type="text"
+                            value={layer.text}
+                            onFocus={() => handleSelectTextLayer(layer.idx)}
+                            onChange={(e) =>
+                              handleUpdateTextLayer(layer.idx, e.target.value)
+                            }
+                            aria-label={`Text layer ${layer.idx + 1}`}
+                            className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-xs font-medium text-zinc-900 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTextLayer(layer.idx)}
+                            aria-label={`Delete text layer ${layer.idx + 1}`}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {leftTab === 'fonts' && (
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                    <input
+                      type="text"
+                      value={fontSearch}
+                      onChange={(e) => setFontSearch(e.target.value)}
+                      placeholder="Search fonts..."
+                      aria-label="Search fonts"
+                      className="min-h-[40px] w-full rounded-xl border border-zinc-300 bg-zinc-50 pl-8 pr-3 text-xs text-zinc-900 focus-visible:border-blue-600 focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'project', label: 'In this project' },
+                        { id: 'Traditional', label: 'Traditional' },
+                        { id: 'Modern', label: 'Modern' },
+                        { id: 'Script', label: 'Script' },
+                      ] as const
+                    ).map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        aria-pressed={fontFilter === pill.id}
+                        onClick={() => setFontFilter(pill.id)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                          fontFilter === pill.id
+                            ? 'border-blue-700 bg-blue-50 text-blue-700'
+                            : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {filteredFonts.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-zinc-500">
+                        No matching fonts found.
+                      </p>
+                    ) : (
+                      filteredFonts.map((f) => {
+                        const isActiveFont =
+                          fontFamily.toLowerCase() === f.name.toLowerCase();
+                        return (
+                          <button
+                            key={f.name}
+                            type="button"
+                            aria-pressed={isActiveFont}
+                            onClick={() => handleFontFamilyChange(f.name)}
+                            className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                              isActiveFont
+                                ? 'border-blue-700 bg-blue-50 text-blue-800 ring-1 ring-blue-700'
+                                : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50'
+                            }`}
+                          >
+                            <span
+                              className="text-sm font-medium"
+                              style={{ fontFamily: `"${f.name}", sans-serif` }}
+                            >
+                              {f.name}
+                            </span>
+                            <span className="text-[10px] font-semibold text-zinc-400">
+                              {f.category}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {leftTab === 'uploads' && (
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    disabled={isUploadingLogo}
+                    onClick={() => {
+                      if (isEditingMockupRef.current) {
+                        setMockupEditMode(false);
+                      }
+                      imageInputRef.current?.click();
+                    }}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-60"
+                  >
+                    {isUploadingLogo ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Uploading Image...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="h-4 w-4" />
+                        <span>Upload Image / Logo</span>
+                      </>
+                    )}
+                  </button>
+                  <p className="text-[11px] leading-relaxed text-zinc-500">
+                    Supports PNG, JPG, and WebP. Transparent PNGs recommended for
+                    logos &amp; die-cut stickers.
+                  </p>
+
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs">
+                    <div className="mb-1.5 font-bold text-zinc-800">
+                      Print Resolution Status
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${activeDpiLabel.cls}`}
+                    >
+                      {activeDpiLabel.text}
+                    </span>
+                    {dpiFindings.low.map((item, idx) => (
+                      <p key={`ld-${idx}`} className="mt-2 text-[11px] font-medium text-red-700">
+                        Low DPI ({item.dpi}): {item.label}
+                      </p>
+                    ))}
+                  </div>
+
+                  {showCutlineTab && (
+                    <button
+                      type="button"
+                      disabled={!hasUploadedPngForCutline}
+                      onClick={() => {
+                        const nextOpen = !cutlineTabOpen;
+                        setCutlineTabOpen(nextOpen);
+                        if (nextOpen) {
+                          setDieCutShape('custom');
+                          applyCutlinePreview();
+                        }
+                      }}
+                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-pink-200 bg-pink-50 px-3 py-2 text-xs font-bold text-pink-700 disabled:opacity-45"
+                    >
+                      <Scissors className="h-3.5 w-3.5" />
+                      <span>Toggle Cutline Tracer</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {leftTab === 'background' && (
+                <div className="space-y-4">
+                  {!showMinimalDiaryToolbar && (
+                    <div>
+                      <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                        Canvas Background
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {STUDIO_BG_SWATCHES.map((sw) => {
+                          const active =
+                            bgColor.toUpperCase() === sw.hex.toUpperCase();
+                          return (
+                            <button
+                              key={sw.hex}
+                              type="button"
+                              title={sw.name}
+                              aria-label={`Background ${sw.name}`}
+                              aria-pressed={active}
+                              onClick={() => handleBackgroundChange(sw.hex)}
+                              className={`h-10 rounded-lg border transition ${
+                                active
+                                  ? 'ring-2 ring-blue-700 ring-offset-1'
+                                  : 'border-zinc-300 hover:scale-105'
+                              }`}
+                              style={{ backgroundColor: sw.hex }}
+                            />
+                          );
+                        })}
+                      </div>
+                      <label className="mt-3 flex min-h-[44px] items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-semibold text-zinc-700">
+                        <span>Custom Color</span>
+                        <input
+                          type="color"
+                          value={bgColor}
+                          onChange={(e) => handleBackgroundChange(e.target.value)}
+                          className="h-7 w-10 cursor-pointer border-0 bg-transparent p-0"
+                          aria-label="Custom Background Color"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {isDiary && (
+                    <div className="space-y-2 border-t border-zinc-100 pt-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                        Diary Cover Color
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DIARY_MATERIAL_SWATCHES.map((swatch) => (
+                          <button
+                            key={swatch.id}
+                            type="button"
+                            onClick={() => setDiaryColor(swatch.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                              diaryColor === swatch.id
+                                ? 'border-blue-700 bg-blue-50 text-blue-800'
+                                : 'border-zinc-200 bg-white text-zinc-700'
+                            }`}
+                          >
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-zinc-300"
+                              style={{ backgroundColor: swatch.baseHex }}
+                            />
+                            <span>{swatch.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {leftTab === 'guides' && (
+                <div className="space-y-3">
+                  {!isMockupMode && (
+                    <button
+                      type="button"
+                      aria-pressed={showMarginGuides}
+                      onClick={handleToggleMarginGuides}
+                      className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        showMarginGuides
+                          ? 'border-blue-700 bg-blue-50 text-blue-800'
+                          : 'border-zinc-200 bg-white text-zinc-700'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Ruler className="h-4 w-4" />
+                        Safety Area &amp; Bleed
+                      </span>
+                      <span>{showMarginGuides ? 'ON' : 'OFF'}</span>
+                    </button>
+                  )}
+
+                  {hasAdminTemplatePng && (
+                    <button
+                      type="button"
+                      aria-pressed={showShapeGuide}
+                      onClick={handleToggleShapeGuide}
+                      className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        showShapeGuide
+                          ? 'border-blue-700 bg-blue-50 text-blue-800'
+                          : 'border-zinc-200 bg-white text-zinc-700'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {showShapeGuide ? (
+                          <Eye className="h-4 w-4" />
+                        ) : (
+                          <EyeOff className="h-4 w-4" />
+                        )}
+                        Shape Guide
+                      </span>
+                      <span>{showShapeGuide ? 'ON' : 'OFF'}</span>
+                    </button>
+                  )}
+
+                  {((hasAdminTemplatePng && shapeLoaded && showShapeGuide) ||
+                    (!hasAdminTemplatePng && isMockupMode)) && (
+                    <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+                      <button
+                        type="button"
+                        aria-pressed={isEditingMockup}
+                        onClick={() => setMockupEditMode(!isEditingMockup)}
+                        className={`flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border text-xs font-bold transition ${
+                          isEditingMockup
+                            ? 'border-blue-700 bg-blue-700 text-white'
+                            : 'border-blue-200 bg-white text-blue-700 hover:bg-blue-50'
+                        }`}
+                      >
+                        <Move className="h-3.5 w-3.5" />
+                        <span>Adjust Mockup</span>
+                      </button>
+
+                      <div>
+                        <div className="flex items-center justify-between text-xs font-semibold text-zinc-700">
+                          <span>Mockup Size</span>
+                          <span className="tabular-nums font-bold">{mockupScalePct}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={50}
+                          max={300}
+                          step={5}
+                          value={mockupScalePct}
+                          onChange={(e) =>
+                            handleMockupScaleChange(parseInt(e.target.value, 10))
+                          }
+                          className="mt-2 w-full accent-blue-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleMockupScaleChange(100, true)}
+                          className="mt-2 w-full rounded-lg border border-zinc-200 bg-white py-1.5 text-[11px] font-bold text-zinc-700 hover:bg-zinc-100"
+                        >
+                          Reset Mockup (100%)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isCarryBag && (
+                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs font-semibold text-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={carryBagBackEnabled}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setCarryBagBackEnabled(next);
+                          onCarryBagBackChange?.(next);
+                        }}
+                        className="h-4 w-4 rounded border-zinc-300 text-blue-700"
+                      />
+                      <span>Back Side Print (+&#8377;50 / 10 bags)</span>
+                    </label>
+                  )}
+
+                  {isBrochure && (
+                    <div className="space-y-2 border-t border-zinc-100 pt-3 text-xs">
+                      <div className="font-bold text-zinc-700">Brochure Fold</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['bi-fold', 'tri-fold', 'z-fold'] as BrochureFoldType[]).map(
+                          (foldOpt) => (
+                            <button
+                              key={foldOpt}
+                              type="button"
+                              onClick={() => onBrochureFoldChange?.(foldOpt)}
+                              className={`rounded-md border px-2.5 py-1 font-semibold capitalize ${
+                                brochureFold === foldOpt
+                                  ? 'border-red-500 bg-red-50 text-red-700'
+                                  : 'border-zinc-200 bg-white text-zinc-600'
+                              }`}
+                            >
+                              {foldOpt}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {isCatalogue && (
+                    <div className="space-y-1.5 border-t border-zinc-100 pt-3 text-xs">
+                      <label className="font-bold text-zinc-700">Catalogue Pages</label>
+                      <select
+                        value={cataloguePageCount}
+                        onChange={(e) =>
+                          handleCataloguePageCountChange(
+                            parseInt(e.target.value, 10)
+                          )
+                        }
+                        className="min-h-[40px] w-full rounded-lg border border-zinc-300 bg-white px-2.5 font-semibold text-zinc-800"
+                      >
+                        {[8, 12, 16, 20, 24].map((cnt) => (
+                          <option key={cnt} value={cnt}>
+                            {cnt} Pages ({1 + Math.ceil((cnt - 2) / 2) + 1} Views)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Center Full-Height Canvas Desk */}
+        <div
+          ref={wrapperRef}
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#F4F4F5]"
+        >
+          {/* Top-right status pills: Safety Area & Bleed */}
+          <div className="pointer-events-none absolute right-3 top-3 z-30 flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Safety Area
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm">
+              <span className="h-2 w-2 rounded-full bg-blue-600" />
+              Bleed
+            </span>
+          </div>
+
+          {/* Desktop Top Contextual Formatting Toolbar (ONLY when object selected) */}
+          {hasSelection && (
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-30 hidden justify-center px-4 lg:flex">
+              <div
+                role="toolbar"
+                aria-label="Object formatting toolbar"
+                className="pointer-events-auto inline-flex flex-wrap items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+              >
+                {selectedIsText ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setLeftTab('fonts')}
+                      className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
+                    >
+                      {fontFamily}
+                    </button>
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-1 py-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleFontSizeChange(fontSize - 2)}
+                        aria-label="Decrease font size"
+                        className="rounded p-1 text-zinc-700 hover:bg-zinc-100"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="min-w-[1.75rem] text-center text-xs font-bold tabular-nums text-zinc-900">
+                        {fontSize}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleFontSizeChange(fontSize + 2)}
+                        aria-label="Increase font size"
+                        className="rounded p-1 text-zinc-700 hover:bg-zinc-100"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <label
+                      title="Text Color"
+                      className="inline-flex cursor-pointer items-center rounded-full border border-zinc-300 p-0.5"
+                    >
+                      <span
+                        className="h-5 w-5 rounded-full"
+                        style={{ backgroundColor: fillColor }}
+                      />
+                      <input
+                        type="color"
+                        value={fillColor}
+                        onChange={(e) => handleColorChange(e.target.value)}
+                        className="sr-only"
+                        aria-label="Object Color"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleToggleBold}
+                      aria-pressed={isBold}
+                      aria-label="Bold"
+                      className={`rounded-lg p-1.5 ${
+                        isBold ? 'bg-blue-700 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <Bold className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="h-4 w-px bg-zinc-200" />
+                    <button
+                      type="button"
+                      onClick={() => handleTextAlignChange('left')}
+                      aria-pressed={textAlign === 'left'}
+                      aria-label="Align Left"
+                      className={`rounded-lg p-1.5 ${
+                        textAlign === 'left' ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <AlignLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTextAlignChange('center')}
+                      aria-pressed={textAlign === 'center'}
+                      aria-label="Align Center"
+                      className={`rounded-lg p-1.5 ${
+                        textAlign === 'center' ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <AlignCenter className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTextAlignChange('right')}
+                      aria-pressed={textAlign === 'right'}
+                      aria-label="Align Right"
+                      className={`rounded-lg p-1.5 ${
+                        textAlign === 'right' ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <AlignRight className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${activeDpiLabel.cls}`}
+                  >
+                    {activeDpiLabel.text}
+                  </span>
+                )}
+                <span className="h-4 w-px bg-zinc-200" />
+                <button
+                  type="button"
+                  onClick={handleBringForward}
+                  aria-label="Bring Forward"
+                  title="Bring Forward"
+                  className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSendBackward}
+                  aria-label="Send Backward"
+                  title="Send Backward"
+                  className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteSelected}
+                  aria-label="Delete Selected"
+                  title="Delete"
+                  className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Scrollable CSS Zoom Viewport */}
+          <div className="relative flex min-h-0 w-full flex-1 flex-col">
+            <div
+              ref={scrollViewportRef}
+              data-testid="canvas-scroll-viewport"
+              className="flex min-h-[340px] w-full max-w-full flex-1 overflow-auto overscroll-auto px-3 pb-16 pt-14 lg:min-h-0 lg:px-6"
+            >
+              <div
+                ref={spacerRef}
+                data-testid="canvas-zoom-spacer"
+                style={
+                  baseDisplaySize
+                    ? {
+                        margin: 'auto',
+                        flex: 'none',
+                        position: 'relative',
+                        width: `${Math.round(baseDisplaySize.width * zoom)}px`,
+                        height: `${Math.round(baseDisplaySize.height * zoom)}px`,
+                      }
+                    : {
+                        margin: 'auto',
+                        flex: 'none',
+                        position: 'relative',
+                      }
+                }
+              >
+                <div
+                  ref={stageRef}
+                  data-testid="canvas-zoom-stage"
+                  className="overflow-hidden rounded-lg bg-white shadow-md ring-1 ring-zinc-300"
+                  style={
+                    baseDisplaySize
+                      ? {
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: `${baseDisplaySize.width}px`,
+                          height: `${baseDisplaySize.height}px`,
+                          transformOrigin: 'top left',
+                          transform: `scale(${zoom})`,
+                        }
+                      : {
+                          position: 'relative',
+                        }
+                  }
+                >
+                  <canvas ref={canvasElRef} />
+                </div>
+
+                {showShield && (
+                  <div
+                    data-testid="canvas-interaction-shield"
+                    {...panShieldProps}
+                    className={`absolute inset-0 z-30 touch-none select-none ${
+                      isPinching
+                        ? 'cursor-default'
+                        : isPanningDrag
+                        ? 'cursor-grabbing'
+                        : isPanMode
+                        ? 'cursor-grab'
+                        : ''
+                    }`}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Inline Floating Object Action Pill (Lock / Unlock | Duplicate | Delete) */}
+            {hasSelection && (
+              <div
+                role="group"
+                aria-label="Object quick actions"
+                className="absolute bottom-14 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/95 px-2 py-1 shadow-lg backdrop-blur-sm lg:bottom-4"
+              >
+                <button
+                  type="button"
+                  onClick={handleToggleLock}
+                  aria-pressed={isLocked}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    isLocked
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'text-zinc-700 hover:bg-zinc-100'
+                  }`}
+                >
+                  {isLocked ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5" />
+                  )}
+                  <span>{isLocked ? 'Unlock' : 'Lock'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDuplicateSelected()}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Duplicate</span>
+                </button>
+                <span className="h-4 w-px bg-zinc-200" />
+                <button
+                  type="button"
+                  onClick={handleDeleteSelected}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                </button>
+              </div>
+            )}
+
+            {/* Outer Physical Dimension Callout */}
+            <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden rounded-full border border-zinc-200 bg-white/90 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-zinc-600 shadow-sm sm:inline-flex">
+              {outerDimLabel}
+            </div>
+
+            {/* Always-Visible Pinned Zoom Pill (Preserved 2134660) */}
+            <div
+              role="group"
+              aria-label="Zoom Navigation Controls"
+              className="absolute bottom-3 right-3 z-40 inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-zinc-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
+            >
+              <button
+                type="button"
+                onClick={() => setPanToolActive(false)}
+                aria-pressed={!panToolActive}
+                title="Select mode: click and edit canvas objects"
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
+                  !panToolActive
+                    ? 'bg-zinc-900 text-white shadow-sm'
+                    : 'text-zinc-700 hover:bg-zinc-100'
+                }`}
+              >
+                <MousePointer2 className="h-3.5 w-3.5" />
+                <span>Select</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanToolActive(true)}
+                aria-pressed={panToolActive}
+                title="Pan mode: drag to scroll across zoomed canvas"
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold transition ${
+                  panToolActive
+                    ? 'bg-blue-700 text-white shadow-sm'
+                    : 'text-zinc-700 hover:bg-zinc-100'
+                }`}
+              >
+                <Hand className="h-3.5 w-3.5" />
+                <span>Pan</span>
+              </button>
+              <span className="h-4 w-px bg-zinc-200" />
+              <button
+                type="button"
+                onClick={resetZoom}
+                title="Reset zoom to 100%"
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums transition hover:bg-zinc-100 ${
+                  isZoomed ? 'text-zinc-800' : 'text-zinc-500'
+                }`}
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{Math.round(zoom * 100)}% &middot; Reset</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Floating Mobile Page/Side Switcher Pill (when pages.length > 1) */}
+          {pages.length > 1 && (
+            <div className="pointer-events-none fixed inset-x-0 bottom-[122px] z-20 flex justify-center px-3 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobilePagesOpen(true)}
+                aria-label="Switch page or side"
+                className="pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border border-zinc-200 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-zinc-900 shadow-lg backdrop-blur-sm"
+              >
+                <span className="max-w-[140px] truncate">
+                  {activePage?.label ?? 'Side 1'}
+                </span>
+                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-blue-700 px-1.5 text-[11px] font-bold tabular-nums text-white">
+                  {pages.length}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* Mobile Page Switcher Bottom Sheet */}
+          {pages.length > 1 && mobilePagesOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-end bg-zinc-900/35 backdrop-blur-[2px] lg:hidden"
+              onClick={() => setMobilePagesOpen(false)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Select page or side"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full rounded-t-2xl border-t border-zinc-200 bg-white p-4 shadow-2xl"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+                    Pages &amp; Sides ({pages.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobilePagesOpen(false)}
+                    aria-label="Close page switcher"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex gap-2.5 overflow-x-auto pb-2">
+                  {pages.map((slot, idx) => {
+                    const isActive = slot.id === activePageId;
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        onClick={() => {
+                          void handleSelectPage(slot.id);
+                          setMobilePagesOpen(false);
+                        }}
+                        className={`flex w-24 shrink-0 flex-col gap-1.5 rounded-xl border p-2 text-center transition ${
+                          isActive
+                            ? 'border-blue-700 bg-blue-50/70 ring-2 ring-blue-700'
+                            : 'border-zinc-200 bg-zinc-50'
+                        }`}
+                      >
+                        <div className="flex h-14 w-full items-center justify-center overflow-hidden rounded border border-zinc-200 bg-white">
+                          {slot.thumbnailDataUrl ? (
+                            <img
+                              src={slot.thumbnailDataUrl}
+                              alt={slot.label}
+                              className="h-full w-full object-contain"
+                              style={previewShapeStyle}
+                            />
+                          ) : (
+                            <span className="text-xs font-semibold text-zinc-400">
+                              {idx + 1}
+                            </span>
+                          )}
+                        </div>
+                        <span className="truncate text-[11px] font-bold text-zinc-800">
+                          {slot.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Mobile Contextual Strip Above Bottom Dock */}
+          {hasSelection && (
+            <div className="flex items-center gap-2 overflow-x-auto border-t border-zinc-200 bg-white px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">
+              {QUICK_COLOR_SWATCHES.slice(0, 5).map((sw) => (
+                <button
+                  key={sw.hex}
+                  type="button"
+                  onClick={() => handleColorChange(sw.hex)}
+                  aria-label={`Color ${sw.name}`}
+                  className="h-7 w-7 shrink-0 rounded-full border border-zinc-300"
+                  style={{ backgroundColor: sw.hex }}
+                />
+              ))}
+              {selectedIsText && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleFontSizeChange(fontSize - 2)}
+                    className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
+                  >
+                    A-
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleFontSizeChange(fontSize + 2)}
+                    className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
+                  >
+                    A+
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleLock}
+                className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
+              >
+                {isLocked ? 'Unlock' : 'Lock'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDuplicateSelected()}
+                className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
+              >
+                Duplicate
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="min-h-[36px] shrink-0 rounded-lg border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-red-700"
+              >
+                Delete
+              </button>
+            </div>
+          )}
+
+          {/* Sleek Dark Mobile Bottom Dock (h-16 bg-[#090D16] text-white, 5 clean tabs) */}
+          <nav
+            aria-label="Mobile Studio Dock"
+            className="relative z-40 flex h-16 shrink-0 items-center justify-between gap-1 border-t border-white/10 bg-[#090D16] px-2 text-white lg:hidden"
+          >
+            {(
+              [
+                { id: 'product', label: 'Product', Icon: Box },
+                { id: 'text', label: 'Text', Icon: Type },
+                { id: 'uploads', label: 'Uploads', Icon: ImagePlus },
+                { id: 'background', label: 'BG', Icon: Palette },
+                { id: 'guides', label: 'Guides', Icon: SlidersHorizontal },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = leftTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setLeftTab((prev) => (prev === id ? null : id))}
+                  className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[11px] font-semibold transition ${
+                    active
+                      ? 'bg-blue-700 text-white shadow-sm'
+                      : 'text-slate-300 active:bg-white/10'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="absolute inset-x-4 top-14 z-40 mx-auto max-w-lg rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 shadow-lg"
+            >
+              {errorMsg}
+            </div>
+          )}
+        </div>
+
+        {/* Right Vertical Page Thumbnail Strip (w-24, Desktop when pages.length > 1) */}
+        {pages.length > 1 && (
+          <aside
+            aria-label="Pages and Sides Switcher"
+            className="hidden w-24 shrink-0 flex-col border-l border-zinc-200 bg-white lg:flex"
+          >
+            <div className="border-b border-zinc-100 px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+              {pages.length} Pages
+            </div>
+            <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-2">
+              {pages.map((slot, idx) => {
+                const isActive = slot.id === activePageId;
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    onClick={() => void handleSelectPage(slot.id)}
+                    className={`flex flex-col gap-1 rounded-lg border p-1.5 text-center transition ${
+                      isActive
+                        ? 'border-blue-700 bg-blue-50/70 ring-1 ring-blue-700'
+                        : 'border-zinc-200 bg-zinc-50 hover:border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex h-12 w-full items-center justify-center overflow-hidden rounded border border-zinc-200 bg-white">
+                      {slot.thumbnailDataUrl ? (
+                        <img
+                          src={slot.thumbnailDataUrl}
+                          alt={slot.label}
+                          className="h-full w-full object-contain"
+                          style={previewShapeStyle}
+                        />
+                      ) : (
+                        <span className="text-[10px] font-semibold text-zinc-400">
+                          {idx + 1}
+                        </span>
+                      )}
+                    </div>
+                    <span className="truncate text-[10px] font-bold text-zinc-700">
+                      {slot.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-full space-y-4 overflow-x-hidden">

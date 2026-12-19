@@ -149,6 +149,10 @@ export default function Navbar() {
         user.email?.toLowerCase() === 'vkcvkc8@gmail.com')
   );
 
+  if (pathname?.startsWith('/studio/')) {
+    return null;
+  }
+
   return (
     <>
       <div className="border-b border-white/10 bg-[#090D16] px-4 py-1.5 text-center text-xs font-medium text-slate-200">
@@ -163,10 +167,10 @@ export default function Navbar() {
       </div>
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 shadow-[0_1px_3px_rgba(9,13,22,0.04)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-5">
+          <div className="flex min-w-0 items-center gap-4">
             <Link
               href="/"
-              className="flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-lg text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              className="flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-lg text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               {logoUrl ? (
                 <img
@@ -179,24 +183,26 @@ export default function Navbar() {
                   <Layers className="h-5 w-5" />
                 </span>
               )}
-              <span className="min-w-0 truncate text-lg font-bold tracking-tight text-[#090D16]">
+              <span className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-[#090D16]">
                 {pressName}
               </span>
             </Link>
 
-            <nav aria-label="Primary categories" className="hidden items-center gap-1 xl:flex">
-              {NAVBAR_QUICK_CATEGORIES.map((category) => (
+            <nav aria-label="Primary categories" className="hidden min-w-0 items-center gap-1 overflow-hidden xl:flex">
+              {NAVBAR_QUICK_CATEGORIES.map((category, idx) => (
                 <Link
                   key={category}
                   href={`/?category=${encodeURIComponent(category)}#catalog`}
-                  className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                  className={`${
+                    idx >= 3 ? 'hidden 2xl:inline-flex' : 'inline-flex'
+                  } min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2`}
                 >
                   {category}
                 </Link>
               ))}
               <Link
                 href="/#categories"
-                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md bg-blue-50/90 px-2.5 py-1.5 text-xs font-bold text-blue-700 ring-1 ring-blue-200/70 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                className="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-md bg-blue-50/90 px-2.5 py-1.5 text-xs font-bold text-blue-700 ring-1 ring-blue-200/70 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 All Categories (16)
               </Link>
