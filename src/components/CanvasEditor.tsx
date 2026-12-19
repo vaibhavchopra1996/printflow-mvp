@@ -1157,18 +1157,53 @@ export default function CanvasEditor({
       shapeOverlay.visible !== false &&
       (!canvas || canvas.contains(shapeOverlay))
     ) {
-      const rect = shapeOverlay.getBoundingRect();
-      const padX = Math.max(8, rect.width * 0.06);
-      const padY = Math.max(8, rect.height * 0.06);
-      const left = Math.max(0, Math.min(canvasWidthPx - 20, rect.left + padX));
-      const top = Math.max(0, Math.min(canvasHeightPx - 20, rect.top + padY));
+      let faceRect: PxBox;
+      if (hasAdminTemplatePng && adminFaceBoundsAt100Ref.current) {
+        const baseFace = adminFaceBoundsAt100Ref.current;
+        const { centerX, centerY, scaleRatio } = mockupTransformRef.current;
+        const safeRatio = Math.max(0.25, scaleRatio);
+        const baseCx = baseFace.left + baseFace.width / 2;
+        const baseCy = baseFace.top + baseFace.height / 2;
+        const nextW = Math.max(20, Math.round(baseFace.width * safeRatio));
+        const nextH = Math.max(20, Math.round(baseFace.height * safeRatio));
+        const nextCx = centerX + (baseCx - canvasWidthPx / 2) * safeRatio;
+        const nextCy = centerY + (baseCy - canvasHeightPx / 2) * safeRatio;
+        faceRect = {
+          left: nextCx - nextW / 2,
+          top: nextCy - nextH / 2,
+          width: nextW,
+          height: nextH,
+        };
+      } else {
+        faceRect = shapeOverlay.getBoundingRect();
+      }
+
+      const isNotepadCategory = productCategory === 'Notepad';
+      const padLeft = isNotepadCategory
+        ? Math.max(12, faceRect.width * 0.15)
+        : Math.max(8, faceRect.width * 0.06);
+      const padRight = isNotepadCategory
+        ? Math.max(8, faceRect.width * 0.05)
+        : Math.max(8, faceRect.width * 0.06);
+      const padY = isNotepadCategory
+        ? Math.max(10, faceRect.height * 0.08)
+        : Math.max(8, faceRect.height * 0.06);
+
+      const left = Math.max(
+        0,
+        Math.min(canvasWidthPx - 20, faceRect.left + padLeft)
+      );
+      const top = Math.max(
+        0,
+        Math.min(canvasHeightPx - 20, faceRect.top + padY)
+      );
       const right = Math.min(
         canvasWidthPx,
-        Math.max(left + 20, rect.left + rect.width - padX)
+        Math.max(left + 20, faceRect.left + faceRect.width - padRight)
       );
       const bottom = Math.min(
         canvasHeightPx,
-        Math.max(top + 20, rect.top + rect.height - padY)
+        Math.max(top + 20, faceRect.top + faceRect.height - padY)
       );
 
       return {
@@ -2261,7 +2296,7 @@ export default function CanvasEditor({
               fitObjectInsideBounds(
                 obj,
                 bounds,
-                0.82,
+                productCategory === 'Notepad' ? 0.86 : 0.82,
                 idx === 0 ? 0.34 : 0.24,
                 yRatio
               );
