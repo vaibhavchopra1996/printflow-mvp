@@ -324,8 +324,9 @@ export default function ProductConfigurator({
                   <button
                     key={gsm}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => handleSelectPaperGsm(gsm)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isSelected
                         ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-600'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
@@ -361,8 +362,9 @@ export default function ProductConfigurator({
                   <button
                     key={finish}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => handleSelectFinish(finish)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isSelected
                         ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-600'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
@@ -371,7 +373,7 @@ export default function ProductConfigurator({
                     {isSelected && <Check className="h-3.5 w-3.5" />}
                     <span>{finish}</span>
                     {!matchingForCurrentGsm && (
-                      <span className="text-[11px] font-normal text-slate-400">
+                      <span className="text-[11px] font-normal text-slate-600">
                         (switches stock)
                       </span>
                     )}
@@ -402,12 +404,13 @@ export default function ProductConfigurator({
                     key={variant.id}
                     type="button"
                     disabled={isIncompatibleVariant}
+                    aria-pressed={isSelected}
                     title={compatibility.reason}
                     onClick={() => {
                       if (isIncompatibleVariant) return;
                       setSelectedVariantId(variant.id);
                     }}
-                    className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
+                    className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isIncompatibleVariant
                         ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-55'
                         : isSelected
@@ -430,7 +433,7 @@ export default function ProductConfigurator({
                         </span>
                       ) : (
                         <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold tabular-nums ${
                             modifier > 0
                               ? 'bg-amber-100 text-amber-800'
                               : 'bg-emerald-100 text-emerald-800'
@@ -440,7 +443,7 @@ export default function ProductConfigurator({
                         </span>
                       )}
                     </div>
-                    <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
+                    <div className="mt-2 flex items-center gap-1.5 text-xs tabular-nums text-slate-500">
                       <Ruler className="h-3.5 w-3.5 text-slate-400" />
                       <span>
                         {variant.dimensions ||
@@ -496,8 +499,9 @@ export default function ProductConfigurator({
                   <button
                     key={foldOpt.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => handleSelectBrochureFold(foldOpt.value)}
-                    className={`rounded-xl border p-2.5 text-left transition ${
+                    className={`min-h-[44px] rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       active
                         ? 'border-blue-600 bg-white ring-1 ring-blue-600'
                         : 'border-slate-200 bg-white/80 hover:border-slate-300'
@@ -538,8 +542,9 @@ export default function ProductConfigurator({
                     key={sizeOpt.value}
                     type="button"
                     disabled={!compatible}
+                    aria-pressed={active}
                     onClick={() => handleSelectBrochureSize(sizeOpt.value)}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       !compatible
                         ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-65'
                         : active
@@ -549,12 +554,12 @@ export default function ProductConfigurator({
                   >
                     <div>
                       <div className="text-xs font-bold">{sizeOpt.label}</div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] tabular-nums text-slate-500">
                         {sizeOpt.dims}
                       </div>
                     </div>
                     {!compatible && (
-                      <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                      <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700">
                         Incompatible
                       </span>
                     )}
@@ -592,9 +597,10 @@ export default function ProductConfigurator({
                   key={shapeOpt.id}
                   type="button"
                   disabled={!compat.compatible}
+                  aria-pressed={active}
                   title={compat.reason}
                   onClick={() => setDieCutShape(shapeOpt.id)}
-                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                  className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                     !compat.compatible
                       ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-65'
                       : active
@@ -604,12 +610,12 @@ export default function ProductConfigurator({
                 >
                   <div>
                     <div className="text-xs font-bold">{shapeOpt.label}</div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       {shapeOpt.description}
                     </div>
                   </div>
                   {!compat.compatible && (
-                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700">
                       Incompatible
                     </span>
                   )}
@@ -624,13 +630,17 @@ export default function ProductConfigurator({
       {isCatalogue && (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            <label
+              htmlFor="catalogue-page-count"
+              className="text-xs font-bold uppercase tracking-wider text-slate-700"
+            >
               Catalogue Page Count &amp; Binding Check
             </label>
             <select
+              id="catalogue-page-count"
               value={cataloguePageCount}
               onChange={(e) => setCataloguePageCount(parseInt(e.target.value, 10))}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold tabular-nums text-slate-900 focus-visible:border-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               {[8, 12, 16, 20, 24, 32].map((cnt) => (
                 <option key={cnt} value={cnt}>
@@ -687,24 +697,25 @@ export default function ProductConfigurator({
               <button
                 key={slab.qty}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => handleSelectQuantityPreset(slab.qty)}
-                className={`flex flex-col rounded-xl border p-3 text-left transition ${
+                className={`flex min-h-[44px] flex-col rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                   isSelected
                     ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-base font-extrabold text-slate-900">
+                  <span className="text-base font-extrabold tabular-nums text-slate-900">
                     {slab.qty}
                   </span>
                   {slab.discount_pct > 0 && (
-                    <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white">
                       -{slab.discount_pct}%
                     </span>
                   )}
                 </div>
-                <span className="mt-1 text-xs font-medium text-slate-500">
+                <span className="mt-1 text-xs font-medium tabular-nums text-slate-500">
                   {formatINR(slabBreakdown.unitRate)} / pc
                 </span>
               </button>
@@ -727,9 +738,9 @@ export default function ProductConfigurator({
             value={qtyInput}
             onChange={(e) => handleCustomQtyChange(e.target.value)}
             onBlur={handleCustomQtyBlur}
-            className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+            className="min-h-[44px] w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 focus-visible:border-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           />
-          <span className="text-xs text-slate-500">
+          <span className="text-xs tabular-nums text-slate-500">
             Min {minSlabQty} &middot; Max {maxOrderQty.toLocaleString('en-IN')} &middot;{' '}
             {product.canvas_width_px} &times; {product.canvas_height_px} px
           </span>
@@ -737,52 +748,55 @@ export default function ProductConfigurator({
       </div>
 
       {/* Live Price Breakdown */}
-      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-        <div className="flex items-center justify-between text-sm text-slate-600">
+      <div
+        aria-live="polite"
+        className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
+      >
+        <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
           <span>Base Unit Price</span>
-          <span className="font-medium text-slate-900">
+          <span className="font-medium tabular-nums text-slate-900">
             {formatINR(pricing.baseUnitPrice)}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-sm text-slate-600">
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-slate-600">
           <span>
             Variant Modifier ({selectedVariant?.paper_gsm ?? 'Standard'} /{' '}
             {selectedVariant?.finish ?? 'Default'})
           </span>
-          <span className="font-medium text-slate-900">
+          <span className="font-medium tabular-nums text-slate-900">
             +{formatINR(pricing.variantModifier)}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-sm text-slate-600">
-          <span>Slab Discount ({pricing.appliedSlab.discount_pct}%)</span>
-          <span className="font-semibold text-emerald-700">
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-slate-600">
+          <span>Net Rate ({pricing.appliedSlab.discount_pct}% Slab Off)</span>
+          <span className="font-semibold tabular-nums text-emerald-700">
             {formatINR(pricing.unitRate)} / unit
           </span>
         </div>
 
         <div className="my-3 border-t border-slate-200" />
 
-        <div className="flex items-center justify-between text-sm text-slate-700">
-          <span>
+        <div className="flex items-center justify-between gap-2 text-sm text-slate-700">
+          <span className="tabular-nums">
             Subtotal ({pricing.quantity} &times; {formatINR(pricing.unitRate)})
           </span>
-          <span className="font-semibold text-slate-900">
+          <span className="font-semibold tabular-nums text-slate-900">
             {formatINR(pricing.subtotal)}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-sm text-slate-700">
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-slate-700">
           <span>GST (18%)</span>
-          <span className="font-semibold text-slate-900">
+          <span className="font-semibold tabular-nums text-slate-900">
             {formatINR(pricing.gstAmount)}
           </span>
         </div>
 
-        <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Total Payable (Incl. GST)
             </div>
-            <div className="text-2xl font-extrabold text-slate-900">
+            <div className="text-2xl font-extrabold tabular-nums text-slate-900">
               {formatINR(pricing.totalAmount)}
             </div>
           </div>
@@ -813,11 +827,11 @@ export default function ProductConfigurator({
               : `/studio/${product.slug}?qty=${clamped}${brochureParams}`;
             router.push(targetUrl);
           }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {navigatingMode === 'studio' ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               <span>Opening Studio...</span>
             </>
           ) : (
@@ -845,11 +859,11 @@ export default function ProductConfigurator({
               : `/studio/${product.slug}?qty=${clamped}${brochureParams}&tab=upload`;
             router.push(targetUrl);
           }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {navigatingMode === 'upload' ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+              <Loader2 className="h-4 w-4 animate-spin text-blue-600 motion-reduce:animate-none" />
               <span>Opening Uploader...</span>
             </>
           ) : (

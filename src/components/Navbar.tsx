@@ -161,47 +161,50 @@ export default function Navbar() {
       </div>
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-5">
-            <Link href="/" className="flex items-center gap-2.5 text-slate-900">
+          <div className="flex min-w-0 items-center gap-5">
+            <Link
+              href="/"
+              className="flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-lg text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
               {logoUrl ? (
                 <img
                   src={logoUrl}
                   alt={pressName}
-                  className="h-9 w-9 rounded-lg object-contain"
+                  className="h-9 w-9 shrink-0 rounded-lg object-contain"
                 />
               ) : (
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
                   <Layers className="h-5 w-5" />
                 </span>
               )}
-              <span className="text-lg font-bold tracking-tight">
+              <span className="min-w-0 truncate text-lg font-bold tracking-tight">
                 {pressName}
               </span>
             </Link>
 
-            <nav className="hidden items-center gap-1 xl:flex">
+            <nav aria-label="Primary categories" className="hidden items-center gap-1 xl:flex">
               {NAVBAR_QUICK_CATEGORIES.map((category) => (
                 <Link
                   key={category}
                   href={`/?category=${encodeURIComponent(category)}#catalog`}
-                  className="whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                  className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   {category}
                 </Link>
               ))}
               <Link
                 href="/#categories"
-                className="whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100"
+                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 All Categories (16)
               </Link>
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <Link
               href="/orders"
-              className={`hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition sm:inline-flex ${
+              className={`hidden min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:inline-flex ${
                 pathname === '/orders'
                   ? 'bg-blue-50 text-blue-700'
                   : 'text-slate-700 hover:bg-slate-100'
@@ -214,7 +217,7 @@ export default function Navbar() {
             {isAdmin && (
               <Link
                 href="/admin"
-                className={`hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition sm:inline-flex ${
+                className={`hidden min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:inline-flex ${
                   pathname.startsWith('/admin')
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-700 hover:bg-slate-100'
@@ -227,12 +230,12 @@ export default function Navbar() {
 
             <Link
               href="/cart"
-              className="relative inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:bg-blue-50/40"
+              className="relative inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               aria-label="Shopping Cart"
             >
               <ShoppingCart className="h-4 w-4 text-blue-600" />
               <span className="hidden sm:inline">Cart</span>
-              <span className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.5 text-xs font-bold text-white">
+              <span className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.5 text-xs font-bold tabular-nums text-white">
                 {cartCount}
               </span>
             </Link>
@@ -245,7 +248,7 @@ export default function Navbar() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Logout</span>
@@ -254,7 +257,7 @@ export default function Navbar() {
             ) : (
               <Link
                 href={`/login?redirect=${encodeURIComponent(pathname || '/orders')}`}
-                className="hidden items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 md:inline-flex"
+                className="hidden min-h-[44px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 md:inline-flex"
               >
                 <LogIn className="h-4 w-4" />
                 <span>Login</span>
@@ -264,8 +267,10 @@ export default function Navbar() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100 lg:hidden"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 xl:hidden"
               aria-label="Toggle Menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -273,14 +278,14 @@ export default function Navbar() {
         </div>
 
         {mobileMenuOpen && (
-          <div className="border-t border-slate-200 bg-white px-4 py-3 xl:hidden">
+          <div id="mobile-nav-drawer" className="border-t border-slate-200 bg-white px-4 py-3 xl:hidden">
             <div className="grid grid-cols-2 gap-1.5 pb-3">
               {NAVBAR_QUICK_CATEGORIES.map((category) => (
                 <Link
                   key={category}
                   href={`/?category=${encodeURIComponent(category)}#catalog`}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  className="flex min-h-[44px] items-center rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   {category}
                 </Link>
@@ -288,7 +293,7 @@ export default function Navbar() {
               <Link
                 href="/#categories"
                 onClick={() => setMobileMenuOpen(false)}
-                className="col-span-2 rounded-md bg-blue-50 px-3 py-2 text-center text-sm font-bold text-blue-700 hover:bg-blue-100"
+                className="col-span-2 flex min-h-[44px] items-center justify-center rounded-md bg-blue-50 px-3 py-2 text-center text-sm font-bold text-blue-700 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 View All 16 Categories
               </Link>
@@ -297,7 +302,7 @@ export default function Navbar() {
               <Link
                 href="/orders"
                 onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 <PackageCheck className="h-4 w-4" />
                 <span>Orders</span>
@@ -306,7 +311,7 @@ export default function Navbar() {
                 <Link
                   href="/admin"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   <ShieldCheck className="h-4 w-4" />
                   <span>Admin</span>
@@ -319,7 +324,7 @@ export default function Navbar() {
                     setMobileMenuOpen(false);
                     handleSignOut();
                   }}
-                  className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700"
+                  className="ml-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Logout</span>
@@ -328,7 +333,7 @@ export default function Navbar() {
                 <Link
                   href={`/login?redirect=${encodeURIComponent(pathname || '/orders')}`}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white"
+                  className="ml-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
                   <LogIn className="h-4 w-4" />
                   <span>Login</span>

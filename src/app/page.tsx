@@ -125,14 +125,14 @@ export default async function HomePage({
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <a
                   href="#catalog"
-                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-500"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
                 >
                   <span>Explore Print Catalog</span>
                   <ArrowRight className="h-4 w-4" />
                 </a>
                 <Link
                   href={`/?category=${encodeURIComponent('Visiting Card')}#catalog`}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/70 px-6 py-3.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/70 px-6 py-3.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
                 >
                   <Palette className="h-4 w-4 text-blue-400" />
                   <span>Shop Visiting Cards</span>
@@ -202,7 +202,7 @@ export default async function HomePage({
           {activeCategory && (
             <Link
               href="/#catalog"
-              className="text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+              className="inline-flex min-h-[44px] items-center rounded-md text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               Show All Categories
             </Link>
@@ -212,7 +212,8 @@ export default async function HomePage({
         <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           <Link
             href="/#catalog"
-            className={`group flex items-center gap-2.5 rounded-xl border p-3 transition ${
+            aria-current={activeCategory === null ? 'page' : undefined}
+            className={`group flex min-h-[44px] items-center gap-2.5 rounded-xl border p-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
               activeCategory === null
                 ? 'border-blue-600 bg-blue-50/80 shadow-sm ring-1 ring-blue-600'
                 : 'border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm'
@@ -239,7 +240,8 @@ export default async function HomePage({
               <Link
                 key={category}
                 href={`/?category=${encodeURIComponent(category)}#catalog`}
-                className={`group flex items-center gap-2.5 rounded-xl border p-3 transition ${
+                aria-current={isSelected ? 'page' : undefined}
+                className={`group flex min-h-[44px] items-center gap-2.5 rounded-xl border p-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                   isSelected
                     ? 'border-blue-600 bg-blue-50/80 shadow-sm ring-1 ring-blue-600'
                     : 'border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm'
@@ -295,16 +297,16 @@ export default async function HomePage({
             <p className="mt-1 text-sm text-slate-500">
               Try another category or add new print products from the Admin Panel.
             </p>
-            <div className="mt-5 flex justify-center gap-3">
+            <div className="mt-5 flex flex-wrap justify-center gap-3">
               <Link
                 href="/#catalog"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                className="inline-flex min-h-[44px] items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 View All Products
               </Link>
               <Link
                 href="/admin"
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 Open Admin Catalog
               </Link>
@@ -333,36 +335,43 @@ export default async function HomePage({
               return (
                 <article
                   key={product.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md motion-reduce:transform-none motion-reduce:transition-none"
                 >
                   <Link
                     href={`/products/${product.slug}`}
-                    className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100"
+                    className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
                   >
                     {cardImageUrl ? (
                       <img
                         src={cardImageUrl}
                         alt={product.name}
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105 motion-reduce:transform-none motion-reduce:transition-none"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-slate-400">
                         <Layers className="h-12 w-12" />
                       </div>
                     )}
-                    <span className="absolute left-3 top-3 max-w-[65%] truncate rounded-full bg-slate-900/85 px-3 py-1 text-xs font-semibold text-white backdrop-blur">
-                      {product.category}
-                    </span>
-                    {maxDiscount > 0 && (
-                      <span className="absolute right-3 top-3 rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow">
-                        Up to {maxDiscount}% Off
+                    <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+                      <span className="min-w-0 truncate rounded-full bg-slate-900/85 px-3 py-1 text-xs font-semibold text-white backdrop-blur">
+                        {product.category}
                       </span>
-                    )}
+                      {maxDiscount > 0 && (
+                        <span className="shrink-0 rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-bold tabular-nums text-white shadow">
+                          Up to {maxDiscount}% Off
+                        </span>
+                      )}
+                    </div>
                   </Link>
 
                   <div className="flex flex-1 flex-col p-5">
                     <div className="flex items-start justify-between gap-2">
-                      <Link href={`/products/${product.slug}`}>
+                      <Link
+                        href={`/products/${product.slug}`}
+                        className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                      >
                         <h3 className="text-lg font-bold text-slate-900 transition group-hover:text-blue-600">
                           {product.name}
                         </h3>
@@ -402,19 +411,19 @@ export default async function HomePage({
                           </span>
                         ))}
                         {availableVariants.length > 2 && (
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                             +{availableVariants.length - 2} variants
                           </span>
                         )}
                       </div>
                     )}
 
-                    <div className="mt-auto flex items-end justify-between border-t border-slate-100 pt-4">
+                    <div className="mt-auto flex flex-wrap items-end justify-between gap-2 border-t border-slate-100 pt-4">
                       <div>
-                        <div className="text-xs font-medium text-slate-500">
+                        <div className="text-xs font-medium tabular-nums text-slate-500">
                           Starts at (Min {startingSlabQty} pcs)
                         </div>
-                        <div className="text-xl font-extrabold text-slate-900">
+                        <div className="text-xl font-extrabold tabular-nums text-slate-900">
                           {formatINR(Number(product.base_unit_price))}
                           <span className="text-xs font-normal text-slate-500">
                             {' '}
@@ -425,7 +434,7 @@ export default async function HomePage({
 
                       <Link
                         href={`/products/${product.slug}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-600"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                       >
                         <span>Configure</span>
                         <ArrowRight className="h-4 w-4" />

@@ -56,7 +56,7 @@ export default function ProductDetailWorkspace({
                   <Layers className="h-16 w-16" />
                 </div>
               )}
-              <span className="absolute bottom-3 left-3 rounded-lg bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">
+              <span className="absolute bottom-3 left-3 rounded-lg bg-slate-900/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur">
                 Canvas: {product.canvas_width_px} &times; {product.canvas_height_px} px
               </span>
             </div>

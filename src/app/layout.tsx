@@ -72,19 +72,22 @@ export default function RootLayout({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                   Print Categories
                 </h3>
-                <ul className="mt-3 space-y-2 text-sm text-slate-600">
+                <ul className="mt-2 space-y-0 text-sm text-slate-600">
                   {NAVBAR_QUICK_CATEGORIES.slice(0, 4).map((cat) => (
                     <li key={cat}>
                       <Link
                         href={`/?category=${encodeURIComponent(cat)}#catalog`}
-                        className="hover:text-blue-600"
+                        className="inline-flex min-h-[44px] items-center rounded-md hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                       >
                         {cat}
                       </Link>
                     </li>
                   ))}
                   <li>
-                    <Link href="/#categories" className="font-semibold text-blue-600 hover:underline">
+                    <Link
+                      href="/#categories"
+                      className="inline-flex min-h-[44px] items-center rounded-md font-semibold text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                    >
                       View All 16 Categories
                     </Link>
                   </li>
@@ -109,8 +112,11 @@ export default function RootLayout({
                     <span>{supportEmail}</span>
                   </li>
                 </ul>
-                <div className="mt-4 flex flex-wrap gap-4 text-xs font-semibold text-slate-500">
-                  <Link href="/orders" className="hover:text-slate-900">
+                <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-500">
+                  <Link
+                    href="/orders"
+                    className="inline-flex min-h-[44px] items-center rounded-md hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                  >
                     Track Orders
                   </Link>
                   <FooterAdminLink />

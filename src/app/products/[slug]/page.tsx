@@ -38,24 +38,26 @@ export default async function ProductDetailPage({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+      <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-1.5 text-sm text-slate-500">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-blue-600"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-1 font-medium text-slate-600 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Back to Catalog</span>
         </Link>
-        <span>/</span>
+        <span aria-hidden="true">/</span>
         <Link
           href={`/?category=${encodeURIComponent(product.category)}#catalog`}
-          className="hover:text-blue-600"
+          className="inline-flex min-h-[44px] items-center rounded-md px-1 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
         >
           {product.category}
         </Link>
-        <span>/</span>
-        <span className="font-semibold text-slate-900">{product.name}</span>
-      </div>
+        <span aria-hidden="true">/</span>
+        <span className="font-semibold text-slate-900" aria-current="page">
+          {product.name}
+        </span>
+      </nav>
 
       <ProductDetailWorkspace
         product={product}
