@@ -22,7 +22,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  FileSpreadsheet,
   Grid3X3,
   ImagePlus,
   Italic,
@@ -70,11 +69,9 @@ import {
   type StudioPageSlot,
 } from '@/config/studioPresets';
 import {
-  buildBillBookTableGroup,
   buildCalendarStructuralGroup,
   buildMarginAndStructuralOverlays,
   buildMockupBackdropGroup,
-  createBillBookStarterTexts,
   createCalendarStarterTexts,
   traceAlphaContourCutline,
   type TaggedFabricObject,
@@ -650,7 +647,6 @@ export default function CanvasEditor({
   const [diaryGraphicsOpen, setDiaryGraphicsOpen] = useState(false);
 
   // Module 8: Category-specific state
-  const [billBookGridEnabled, setBillBookGridEnabled] = useState(true);
   const [calendarLeaf, setCalendarLeaf] = useState<string>('JANUARY 2027');
 
   // Module 9: Butter Paper tiling state
@@ -661,7 +657,6 @@ export default function CanvasEditor({
 
   const isBrochure = productCategory === 'Brochure';
   const isEnvelope = productCategory === 'Envelopes';
-  const isNotepad = productCategory === 'Notepad';
   const isCalendar =
     productCategory === 'Table Calendar' || productCategory === 'Wall Calendar';
   const isButterPaper = productCategory === 'Butter Paper';
@@ -1314,9 +1309,7 @@ export default function CanvasEditor({
       }
 
       const nextBg: TaggedFabricObject[] = [...existingCutWhiteBorders];
-      if (productCategory === 'Notepad' && billBookGridEnabled) {
-        nextBg.push(buildBillBookTableGroup(marginGeometry.safeBoxPx));
-      } else if (
+      if (
         productCategory === 'Table Calendar' ||
         productCategory === 'Wall Calendar'
       ) {
@@ -1337,7 +1330,6 @@ export default function CanvasEditor({
       canvas.requestRenderAll();
     },
     [
-      billBookGridEnabled,
       calendarLeaf,
       canvasHeightPx,
       canvasWidthPx,
@@ -1490,21 +1482,6 @@ export default function CanvasEditor({
     isInitializingRef.current = true;
     try {
       const geom = marginGeometryRef.current;
-      if (productCategory === 'Notepad') {
-        const texts = createBillBookStarterTexts(geom.safeBoxPx);
-        texts.forEach((t, idx) => {
-          applyTouchControls(t);
-          const field = schemaFields[idx];
-          if (field) {
-            (t as IText & SchemaBoundObject).schemaKey = field.key;
-            schemaObjectsMapRef.current[field.key] = t;
-          }
-        });
-        starterObjectsRef.current = texts;
-        canvas.add(...texts);
-        return;
-      }
-
       if (
         productCategory === 'Table Calendar' ||
         productCategory === 'Wall Calendar'
@@ -2216,7 +2193,6 @@ export default function CanvasEditor({
       }
     }
   }, [
-    billBookGridEnabled,
     calendarLeaf,
     diaryColor,
     envelopeSide,
@@ -3516,21 +3492,6 @@ export default function CanvasEditor({
             <span>
               {includeMockupProof ? 'Export: Mockup Proof' : 'Export: Artwork Only'}
             </span>
-          </button>
-        )}
-
-        {isNotepad && (
-          <button
-            type="button"
-            onClick={() => setBillBookGridEnabled((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              billBookGridEnabled
-                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            <span>{billBookGridEnabled ? 'Bill Book Grid: On' : 'Bill Book Grid: Off'}</span>
           </button>
         )}
 
