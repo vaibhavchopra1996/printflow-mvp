@@ -1,0 +1,111 @@
+import { createClient } from '@/lib/supabase/client';
+import { MAX_UPLOAD_RETRIES, UPLOAD_TIMEOUT_MS } from '@/components/studio/studioTypes';
+
+export interface SignedUploadParams {
+  folder: 'studio' | 'uploads' | 'templates';
+  productSlug: string;
+  fileName: string;
+  blob: Blob;
+  contentType: string;
+}
+
+/**
+ * Signed URL uploader preserving the 20s AbortController timeout
+ * and bounded transient retry logic for Dual-File 3x PNG export.
+ */
+export async function uploadBlobViaSignedUrl(
+  params: SignedUploadParams
+): Promise<string> {
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      reject(
+        new Error(
+          'Storage upload timed out after 20 seconds. Please check your connection and retry.'
+        )
+      );
+    }, UPLOAD_TIMEOUT_MS);
+  });
+
+  const uploadTask = (async () => {
+    const signedRes = await fetch('/api/storage/signed-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        folder: params.folder,
+        productSlug: params.productSlug,
+        fileName: params.fileName,
+        fileSize: params.blob.size,
+        contentType: params.contentType,
+      }),
+    });
+
+    const signedData = await signedRes.json();
+    if (!signedRes.ok || !signedData.path || !signedData.token) {
+      throw new Error(
+        signedData.error || 'Failed to obtain signed upload URL.'
+      );
+    }
+
+    const supabase = createClient();
+    const { error: uploadError } = await supabase.storage
+      .from('print-designs')
+      .uploadToSignedUrl(signedData.path, signedData.token, params.blob, {
+        contentType: params.contentType,
+      });
+
+    if (uploadError) {
+      throw uploadError;
+    }
+
+    return signedData.publicUrl as string;
+  })();
+
+  try {
+    return await Promise.race([uploadTask, timeoutPromise]);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        'Storage upload timed out after 20 seconds. Please check your connection and retry.'
+      );
+    }
+    throw err;
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+export async function uploadBlobWithRetry(
+  params: SignedUploadParams,
+  onRetry?: (attempt: number) => void
+): Promise<string> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
+    try {
+      if (attempt > 0) {
+        onRetry?.(attempt);
+      }
+      return await uploadBlobViaSignedUrl(params);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      const isTransient =
+        msg.includes('timed out') ||
+        msg.includes('network') ||
+        msg.includes('fetch') ||
+        msg.includes('abort');
+      if (!isTransient || attempt === MAX_UPLOAD_RETRIES) {
+        throw err;
+      }
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Upload failed after retries.');
+}

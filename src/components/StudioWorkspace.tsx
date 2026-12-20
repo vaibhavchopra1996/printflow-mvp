@@ -25,6 +25,7 @@ import DirectUploader from '@/components/DirectUploader';
 import SmartPreviewModal, {
   type PreflightReport,
 } from '@/components/SmartPreviewModal';
+import FinalStepsOptions from '@/components/checkout/FinalStepsOptions';
 import type { DesignTemplate } from '@/config/designTemplates';
 import {
   calculatePricing,
@@ -54,6 +55,14 @@ interface StudioWorkspaceProps {
   initialShape?: string | null;
   reEditMode?: boolean;
 }
+
+const TWO_SIDED_UPSELL_CATEGORIES = new Set([
+  'Visiting Card',
+  'Flyers',
+  'Tent Card',
+  'Carry Bag',
+  'Envelopes',
+]);
 
 interface ConfirmedDesignState {
   designFileUrl: string;
@@ -146,11 +155,21 @@ export default function StudioWorkspace({
   const [confirmedDesign, setConfirmedDesign] =
     useState<ConfirmedDesignState | null>(null);
   const [smartPreviewOpen, setSmartPreviewOpen] = useState(false);
+  const [backUpsellOpen, setBackUpsellOpen] = useState(false);
+  const [backUpsellDismissed, setBackUpsellDismissed] = useState(false);
+  const [finalStepsOpen, setFinalStepsOpen] = useState(false);
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
   const [preflightApproved, setPreflightApproved] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [workId] = useState<string>(() => {
+    if (reEditDraft?.cart_item_id) return reEditDraft.cart_item_id;
+    return `${product.slug}-${Math.random().toString(36).slice(2, 10)}`;
+  });
   const externalTriggerExportRef = useRef<(() => Promise<void>) | null>(null);
   const externalClearRef = useRef<(() => void) | null>(null);
+  const externalJumpToBackRef = useRef<
+    ((mode: 'duplicate' | 'blank') => void) | null
+  >(null);
 
   const selectedVariant: ProductVariant | null = useMemo(() => {
     return (
@@ -558,6 +577,7 @@ export default function StudioWorkspace({
             productSlot={productDrawerContent}
             externalTriggerExportRef={externalTriggerExportRef}
             externalClearRef={externalClearRef}
+            externalJumpToBackRef={externalJumpToBackRef}
             onBrochureFoldChange={(nextFold) => {
               setBrochureFold(nextFold);
               if (
@@ -611,7 +631,16 @@ export default function StudioWorkspace({
                 shapeMask: result.shapeMask ?? null,
                 preflight: result.preflight,
               });
-              setSmartPreviewOpen(true);
+              const shouldShowBackUpsell =
+                TWO_SIDED_UPSELL_CATEGORIES.has(product.category) &&
+                Boolean(result.hasBlankBack) &&
+                !backUpsellDismissed;
+
+              if (shouldShowBackUpsell) {
+                setBackUpsellOpen(true);
+              } else {
+                setSmartPreviewOpen(true);
+              }
             }}
           />
         </div>
@@ -903,6 +932,75 @@ export default function StudioWorkspace({
         </div>
       )}
 
+      {/* Back-Side Upsell Interstitial (TODO-P3-07: strictly 2-sided categories only) */}
+      {backUpsellOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add a back-side design"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
+                  2-Sided Printing Available
+                </span>
+                <h2 className="mt-2 text-lg font-extrabold text-slate-900">
+                  Your back side is currently blank
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Make the most of your {product.name} by adding artwork or contact
+                  details to the back side.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBackUpsellOpen(false)}
+                aria-label="Close back-side prompt"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setBackUpsellOpen(false);
+                  externalJumpToBackRef.current?.('duplicate');
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800"
+              >
+                Duplicate front
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBackUpsellOpen(false);
+                  externalJumpToBackRef.current?.('blank');
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 transition hover:bg-slate-50"
+              >
+                Start blank
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBackUpsellDismissed(true);
+                  setBackUpsellOpen(false);
+                  setSmartPreviewOpen(true);
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                Continue without Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Module 11 & 12: Smart Preview & Preflight Approval Modal */}
       {confirmedDesign && (
         <SmartPreviewModal
@@ -911,7 +1009,7 @@ export default function StudioWorkspace({
           onApprove={() => {
             setPreflightApproved(true);
             setSmartPreviewOpen(false);
-            handleAddToCart();
+            setFinalStepsOpen(true);
           }}
           productName={product.name}
           category={product.category}
@@ -928,6 +1026,48 @@ export default function StudioWorkspace({
               bindingWarning: null,
             }
           }
+        />
+      )}
+
+      {/* Final Steps / Product Options Bridge (TODO-P3-09 to TODO-P3-12) */}
+      {confirmedDesign && (
+        <FinalStepsOptions
+          open={finalStepsOpen}
+          productName={product.name}
+          productCategory={product.category}
+          baseUnitPrice={Number(product.base_unit_price)}
+          variants={availableVariants}
+          sortedSlabs={sortedSlabs}
+          selectedVariantId={selectedVariant?.id ?? selectedVariantId}
+          quantity={pricing.quantity}
+          workId={workId}
+          previewUrl={confirmedDesign.previewThumbnailUrl}
+          exportedPages={confirmedDesign.exportedPages}
+          shapeMask={confirmedDesign.shapeMask}
+          isAlreadyMergedProof={Boolean(
+            confirmedDesign.referenceProofUrl ||
+              confirmedDesign.previewThumbnailUrl?.includes('-reference-proof-') ||
+              confirmedDesign.exportedPages?.some((p) => Boolean(p.referenceProofUrl)) ||
+              product.category === 'Carry Bag' ||
+              product.category === 'Diary'
+          )}
+          isSubmitting={addedFeedback}
+          onVariantChange={(nextVariantId) => setSelectedVariantId(nextVariantId)}
+          onQuantityChange={(nextQty) => handleSelectQtyPreset(nextQty)}
+          onEditDesign={({ workId: activeWorkId, variantId, quantity: qty }) => {
+            setFinalStepsOpen(false);
+            if (typeof window !== 'undefined') {
+              const url = new URL(window.location.href);
+              url.searchParams.set('workId', activeWorkId);
+              if (variantId) url.searchParams.set('variantId', variantId);
+              url.searchParams.set('qty', String(clampQuantity(qty)));
+              window.history.replaceState({}, '', url.toString());
+            }
+          }}
+          onAddToCart={() => {
+            setFinalStepsOpen(false);
+            handleAddToCart();
+          }}
         />
       )}
     </div>

@@ -295,24 +295,7 @@ export function buildMarginAndStructuralOverlays(params: {
   );
   overlays.push(greenSafeBox);
 
-  // Subtle preset indicator pill in top-left corner inside canvas
-  const presetTag = tagOverlay(
-    new FabricText(
-      preset.bleedEqualsTrim
-        ? `${preset.shortLabel}`
-        : `${preset.shortLabel} · Blue: Trim · Green: Safe`,
-      {
-        left: Math.max(6, trimBoxPx.left + 6),
-        top: Math.max(4, trimBoxPx.top - 13),
-        fontFamily: 'Inter',
-        fontSize: 10,
-        fontWeight: 'bold',
-        fill: '#1E40AF',
-        backgroundColor: 'rgba(255,255,255,0.85)',
-      }
-    )
-  );
-  overlays.push(presetTag);
+  // Margin preset shortLabel is merged cleanly into the studio's top-right Safety Area / Bleed pill bar.
 
   // Module 6: Brochure Vertical Red Dashed Fold Lines + Panel Labels
   if (category === 'Brochure') {

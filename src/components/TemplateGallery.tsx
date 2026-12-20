@@ -331,13 +331,34 @@ export default function TemplateGallery({
                     setQuickViewVariantId(activeVariantId);
                   }
                 }}
-                className="relative flex aspect-[16/10] cursor-pointer items-center justify-center bg-slate-100 p-4"
+                className="flex cursor-pointer flex-col gap-2 border-b p-3 transition"
+                style={{
+                  backgroundColor: `${colorway.primaryHex}12`,
+                  borderColor: `${colorway.primaryHex}28`,
+                }}
               >
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold"
+                    style={{ color: colorway.primaryHex }}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: colorway.secondaryHex }}
+                    />
+                    {colorway.label}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900/85 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                    <Eye className="h-3 w-3" />
+                    Quick View
+                  </span>
+                </div>
                 <div
-                  className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border border-slate-200 p-3.5 shadow-sm"
+                  className="relative flex aspect-[16/10] w-full flex-col justify-between overflow-hidden rounded-lg border p-3.5 shadow-sm"
                   style={{
                     backgroundColor: colorway.bgHex,
                     color: colorway.textHex,
+                    borderColor: `${colorway.primaryHex}33`,
                     ...shapeStyle,
                   }}
                 >
@@ -369,10 +390,6 @@ export default function TemplateGallery({
                     {phoneText}
                   </div>
                 </div>
-                <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold text-white">
-                  <Eye className="h-3 w-3" />
-                  Quick View
-                </span>
               </div>
 
               <div className="flex flex-1 flex-col p-4">

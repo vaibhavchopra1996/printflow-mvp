@@ -73,18 +73,20 @@ export default function CartPage() {
       </div>
 
       {items.length === 0 ? (
-        <div className="mt-10 rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-          <ShoppingBag className="mx-auto h-12 w-12 text-slate-400" />
+        <div className="mt-10 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center sm:px-10">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
+            <ShoppingBag className="h-8 w-8" />
+          </div>
           <h2 className="mt-4 text-lg font-bold text-slate-900">
             Your cart is currently empty
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">
             Configure a print product and customize your design in the 2D Studio or
             upload press-ready files.
           </p>
           <Link
             href="/"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-blue-700"
+            className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
             <span>Browse Print Catalog</span>
             <ArrowRight className="h-4 w-4" />

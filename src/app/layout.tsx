@@ -6,7 +6,7 @@ import { Layers, Mail, MapPin, Phone, ShieldCheck, Sparkles, Truck } from 'lucid
 import Navbar, { ConditionalFooter } from '@/components/Navbar';
 import TopProgressBar from '@/components/TopProgressBar';
 import FooterAdminLink from '@/components/FooterAdminLink';
-import { NAVBAR_QUICK_CATEGORIES } from '@/lib/constants';
+import { NAVBAR_QUICK_CATEGORIES, PRINT_CATEGORIES } from '@/lib/constants';
 import {
   address,
   copyrightText,
@@ -97,9 +97,9 @@ export default function RootLayout({
                     <li>
                       <Link
                         href="/#categories"
-                        className="inline-flex min-h-[44px] items-center rounded-md font-semibold text-blue-400 transition hover:text-blue-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
+                        className="inline-flex min-h-[44px] items-center rounded-md font-semibold text-sky-400 transition hover:text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
                       >
-                        View All 16 Categories
+                        View All {PRINT_CATEGORIES.length} Categories
                       </Link>
                     </li>
                   </ul>

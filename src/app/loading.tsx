@@ -1,13 +1,12 @@
-import { Loader2 } from 'lucide-react';
-import { pressName } from '@/config/branding';
-
 export default function GlobalLoading() {
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="flex items-center gap-3 text-sm font-semibold text-slate-600">
-        <Loader2 className="h-5 w-5 animate-spin text-blue-600 motion-reduce:animate-none" />
-        <span>Loading {pressName}...</span>
-      </div>
+    <div
+      aria-busy="true"
+      aria-label="Loading content"
+      className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8"
+    >
+      <div className="h-7 w-56 animate-pulse rounded-lg bg-slate-200 motion-reduce:animate-none" />
+      <div className="mt-2 h-4 w-80 max-w-full animate-pulse rounded bg-slate-100 motion-reduce:animate-none" />
 
       <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {[1, 2, 3].map((card) => (

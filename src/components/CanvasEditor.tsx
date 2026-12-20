@@ -25,6 +25,8 @@ import {
   CalendarDays,
   CheckCircle2,
   Copy,
+  Crop,
+  Eraser,
   Eye,
   EyeOff,
   Grid3X3,
@@ -35,19 +37,24 @@ import {
   Loader2,
   Lock,
   Minus,
+  MoreHorizontal,
   MousePointer2,
   Move,
   Palette,
   Plus,
   RotateCcw,
+  RotateCw,
   Ruler,
   Scissors,
   Search,
   Shapes,
   SlidersHorizontal,
   Sparkles,
+  Strikethrough,
+  SunMedium,
   Trash2,
   Type,
+  Underline,
   Unlock,
   UploadCloud,
   X,
@@ -58,7 +65,30 @@ import {
   type DesignTemplate,
   type TemplateTextField,
 } from '@/config/designTemplates';
-import type { PreflightReport } from '@/components/SmartPreviewModal';
+import type { PreflightReport } from '@/components/studio/SmartPreviewModal';
+import StudioHeader from '@/components/studio/StudioHeader';
+import StudioIconRail from '@/components/studio/StudioIconRail';
+import StudioSelectionPill from '@/components/studio/StudioSelectionPill';
+import StudioFormattingBar from '@/components/studio/StudioFormattingBar';
+import StudioFontDrawer from '@/components/studio/StudioFontDrawer';
+import StudioMobileDock from '@/components/studio/StudioMobileDock';
+import {
+  CURATED_GOOGLE_FONTS,
+  FONT_FAMILIES,
+  MAX_UPLOAD_RETRIES,
+  QUICK_COLOR_SWATCHES,
+  STUDIO_BG_SWATCHES,
+  getFontStyleSupport,
+  loadGoogleFont,
+  type FontCategory,
+  type SchemaBoundObject,
+  type StudioRailTab,
+} from '@/components/studio/studioTypes';
+import { useCanvasScrollZoom } from '@/hooks/studio/useCanvasScrollZoom';
+import { useCanvasHistory } from '@/hooks/studio/useCanvasHistory';
+import { useCanvasOverlays } from '@/hooks/studio/useCanvasOverlays';
+import { useCanvasCommands } from '@/hooks/studio/useCanvasCommands';
+import { uploadBlobViaSignedUrl, uploadBlobWithRetry } from '@/hooks/studio/useCanvasExport';
 import {
   DIARY_MATERIAL_SWATCHES,
   DIE_CUT_SHAPES,
@@ -88,7 +118,6 @@ import {
   traceAlphaContourCutline,
   type TaggedFabricObject,
 } from '@/lib/studioGuides';
-import { createClient } from '@/lib/supabase/client';
 import { useCartStore } from '@/store/useCartStore';
 
 export interface ExportedPageEntry {
@@ -116,6 +145,7 @@ export interface CanvasConfirmResult {
   exportedPages?: ExportedPageEntry[];
   shapeMask?: DieCutShapeType;
   preflight?: PreflightReport;
+  hasBlankBack?: boolean;
 }
 
 interface CanvasEditorProps {
@@ -145,100 +175,12 @@ interface CanvasEditorProps {
   productSlot?: React.ReactNode;
   externalTriggerExportRef?: React.MutableRefObject<(() => Promise<void>) | null>;
   externalClearRef?: React.MutableRefObject<(() => void) | null>;
+  externalJumpToBackRef?: React.MutableRefObject<
+    ((mode: 'duplicate' | 'blank') => void) | null
+  >;
 }
 
-type StudioRailTab =
-  | 'product'
-  | 'text'
-  | 'fonts'
-  | 'uploads'
-  | 'background'
-  | 'guides'
-  | null;
-
-type FontCategory = 'Traditional' | 'Modern' | 'Script';
-
-const CURATED_GOOGLE_FONTS: { name: string; category: FontCategory }[] = [
-  { name: 'Inter', category: 'Modern' },
-  { name: 'Playfair Display', category: 'Traditional' },
-  { name: 'Merriweather', category: 'Traditional' },
-  { name: 'Lora', category: 'Traditional' },
-  { name: 'Oswald', category: 'Modern' },
-  { name: 'Montserrat', category: 'Modern' },
-  { name: 'Poppins', category: 'Modern' },
-  { name: 'Bebas Neue', category: 'Modern' },
-  { name: 'Dancing Script', category: 'Script' },
-  { name: 'Pacifico', category: 'Script' },
-  { name: 'Great Vibes', category: 'Script' },
-  { name: 'Libre Baskerville', category: 'Traditional' },
-  { name: 'Raleway', category: 'Modern' },
-  { name: 'Roboto Slab', category: 'Traditional' },
-  { name: 'Abril Fatface', category: 'Traditional' },
-];
-
-const loadedGoogleFonts = new Set<string>(['Inter']);
-
-function loadGoogleFont(fontName: string, onLoaded?: () => void) {
-  if (typeof document === 'undefined' || !fontName) return;
-  if (loadedGoogleFonts.has(fontName)) {
-    onLoaded?.();
-    return;
-  }
-  const encoded = encodeURIComponent(fontName).replace(/%20/g, '+');
-  const linkId = `pf-gfont-${encoded.toLowerCase()}`;
-  if (!document.getElementById(linkId)) {
-    const link = document.createElement('link');
-    link.id = linkId;
-    link.rel = 'stylesheet';
-    link.href = `https://fonts.googleapis.com/css2?family=${encoded}:ital,wght@0,400;0,700;1,400&display=swap`;
-    document.head.appendChild(link);
-  }
-  loadedGoogleFonts.add(fontName);
-  if (typeof document.fonts !== 'undefined' && document.fonts.load) {
-    document.fonts
-      .load(`16px "${fontName}"`)
-      .then(() => onLoaded?.())
-      .catch(() => onLoaded?.());
-  } else {
-    onLoaded?.();
-  }
-}
-
-const STUDIO_BG_SWATCHES: { name: string; hex: string }[] = [
-  { name: 'Pure White', hex: '#FFFFFF' },
-  { name: 'Warm Alabaster', hex: '#FAF9F6' },
-  { name: 'Studio Gray', hex: '#F4F4F5' },
-  { name: 'Obsidian', hex: '#090D16' },
-  { name: 'Royal Navy', hex: '#1E3A8A' },
-  { name: 'Soft Cream', hex: '#FEF3C7' },
-  { name: 'Mint Wash', hex: '#ECFDF5' },
-  { name: 'Blush', hex: '#FEE2E2' },
-];
-
-const FONT_FAMILIES = [
-  'Inter',
-  'Arial',
-  'Helvetica',
-  'Georgia',
-  'Times New Roman',
-  'Courier New',
-  'Impact',
-  'Verdana',
-  'Trebuchet MS',
-];
-
-const QUICK_COLOR_SWATCHES: { name: string; hex: string }[] = [
-  { name: 'Black', hex: '#000000' },
-  { name: 'White', hex: '#FFFFFF' },
-  { name: 'Red', hex: '#DC2626' },
-  { name: 'Royal Blue', hex: '#2563EB' },
-  { name: 'Emerald', hex: '#059669' },
-  { name: 'Gold', hex: '#D97706' },
-  { name: 'Navy', hex: '#1E3A8A' },
-];
-
-const UPLOAD_TIMEOUT_MS = 20000;
-const MAX_UPLOAD_RETRIES = 2;
+// Studio constants, font metadata, and shared types extracted to @/components/studio/studioTypes.ts
 
 const SERIALIZE_EXTRA_PROPS = [
   'excludeFromExport',
@@ -255,14 +197,6 @@ const SERIALIZE_EXTRA_PROPS = [
   'naturalWidthPx',
   'imageLabel',
 ];
-
-type SchemaBoundObject = TaggedFabricObject & {
-  schemaKey?: string;
-  isPlaceholder?: boolean;
-  isEdited?: boolean;
-  naturalWidthPx?: number;
-  imageLabel?: string;
-};
 
 interface PrintableBounds {
   left: number;
@@ -416,477 +350,7 @@ function extractAdminFaceRectAt100(
   }
 }
 
-async function uploadBlobViaSignedUrl(params: {
-  folder: 'studio' | 'uploads' | 'templates';
-  productSlug: string;
-  fileName: string;
-  blob: Blob;
-  contentType: string;
-}): Promise<string> {
-  const controller = new AbortController();
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => {
-      controller.abort();
-      reject(
-        new Error(
-          'Storage upload timed out after 20 seconds. Please check your connection and retry.'
-        )
-      );
-    }, UPLOAD_TIMEOUT_MS);
-  });
-
-  const uploadTask = (async () => {
-    const signedRes = await fetch('/api/storage/signed-upload', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        folder: params.folder,
-        productSlug: params.productSlug,
-        fileName: params.fileName,
-        fileSize: params.blob.size,
-        contentType: params.contentType,
-      }),
-    });
-
-    const signedData = await signedRes.json();
-    if (!signedRes.ok || !signedData.path || !signedData.token) {
-      throw new Error(
-        signedData.error || 'Failed to obtain signed upload URL.'
-      );
-    }
-
-    const supabase = createClient();
-    const { error: uploadError } = await supabase.storage
-      .from('print-designs')
-      .uploadToSignedUrl(signedData.path, signedData.token, params.blob, {
-        contentType: params.contentType,
-      });
-
-    if (uploadError) {
-      throw uploadError;
-    }
-
-    return signedData.publicUrl as string;
-  })();
-
-  try {
-    return await Promise.race([uploadTask, timeoutPromise]);
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(
-        'Storage upload timed out after 20 seconds. Please check your connection and retry.'
-      );
-    }
-    throw err;
-  } finally {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-    }
-  }
-}
-
-async function uploadBlobWithRetry(
-  params: {
-    folder: 'studio' | 'uploads' | 'templates';
-    productSlug: string;
-    fileName: string;
-    blob: Blob;
-    contentType: string;
-  },
-  onRetry?: (attempt: number) => void
-): Promise<string> {
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
-    try {
-      if (attempt > 0) {
-        onRetry?.(attempt);
-      }
-      return await uploadBlobViaSignedUrl(params);
-    } catch (err) {
-      lastError = err;
-      const msg = err instanceof Error ? err.message.toLowerCase() : '';
-      const isTransient =
-        msg.includes('timed out') ||
-        msg.includes('network') ||
-        msg.includes('fetch') ||
-        msg.includes('abort');
-      if (!isTransient || attempt === MAX_UPLOAD_RETRIES) {
-        throw err;
-      }
-    }
-  }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Upload failed after retries.');
-}
-
-const MIN_SCROLL_ZOOM = 0.75;
-const MAX_SCROLL_ZOOM = 2.5;
-
-function clampScrollZoom(value: number): number {
-  if (!Number.isFinite(value)) return 1;
-  const clamped = Math.max(MIN_SCROLL_ZOOM, Math.min(MAX_SCROLL_ZOOM, value));
-  const rounded = Math.round(clamped * 1000) / 1000;
-  return Math.abs(rounded - 1) < 0.005 ? 1 : rounded;
-}
-
-/**
- * Manages CSS scroll-box zoom (pinch & Ctrl/Cmd+wheel), 2-finger pan, Space+drag,
- * and contextual Pan shield without mutating Fabric viewportTransform or object flags.
- */
-function useCanvasScrollZoom(fabricRef: React.MutableRefObject<Canvas | null>) {
-  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
-  const spacerRef = useRef<HTMLDivElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const baseDisplaySizeRef = useRef<{ width: number; height: number } | null>(null);
-  const zoomRef = useRef<number>(1);
-  const isPinchingRef = useRef<boolean>(false);
-  const pinchStateRef = useRef<{
-    lastDist: number;
-    lastMidX: number;
-    lastMidY: number;
-  } | null>(null);
-  const panDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    startScrollLeft: number;
-    startScrollTop: number;
-  } | null>(null);
-  const calcOffsetRafRef = useRef<number | null>(null);
-
-  const [baseDisplaySize, setBaseDisplaySize] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
-  const [zoom, setZoom] = useState<number>(1);
-  const [isPinching, setIsPinching] = useState<boolean>(false);
-  const [panToolActive, setPanToolActive] = useState<boolean>(false);
-  const [isSpacePanning, setIsSpacePanning] = useState<boolean>(false);
-  const [isPanningDrag, setIsPanningDrag] = useState<boolean>(false);
-
-  const scheduleCalcOffset = useCallback(() => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
-    canvas.calcOffset();
-    if (calcOffsetRafRef.current !== null) {
-      cancelAnimationFrame(calcOffsetRafRef.current);
-    }
-    calcOffsetRafRef.current = requestAnimationFrame(() => {
-      calcOffsetRafRef.current = null;
-      fabricRef.current?.calcOffset();
-    });
-  }, [fabricRef]);
-
-  const updateBaseDisplaySize = useCallback(
-    (width: number, height: number) => {
-      const prev = baseDisplaySizeRef.current;
-      if (prev && prev.width === width && prev.height === height) {
-        scheduleCalcOffset();
-        return;
-      }
-      baseDisplaySizeRef.current = { width, height };
-      setBaseDisplaySize({ width, height });
-      scheduleCalcOffset();
-    },
-    [scheduleCalcOffset]
-  );
-
-  const applyAnchoredZoom = useCallback(
-    (
-      rawNextZoom: number,
-      focalClientX?: number,
-      focalClientY?: number,
-      prevFocalClientX?: number,
-      prevFocalClientY?: number
-    ) => {
-      const nextZoom = clampScrollZoom(rawNextZoom);
-      const prevZoom = zoomRef.current;
-      const viewport = scrollViewportRef.current;
-      const spacer = spacerRef.current;
-      const stage = stageRef.current;
-      const baseSize = baseDisplaySizeRef.current;
-
-      if (viewport && spacer && stage && baseSize) {
-        const viewportRect = viewport.getBoundingClientRect();
-        const spacerRect = spacer.getBoundingClientRect();
-        const targetClientX =
-          focalClientX ?? viewportRect.left + viewportRect.width / 2;
-        const targetClientY =
-          focalClientY ?? viewportRect.top + viewportRect.height / 2;
-        const anchorPrevX = prevFocalClientX ?? targetClientX;
-        const anchorPrevY = prevFocalClientY ?? targetClientY;
-
-        const baseX = (anchorPrevX - spacerRect.left) / prevZoom;
-        const baseY = (anchorPrevY - spacerRect.top) / prevZoom;
-
-        const newSpacerW = Math.round(baseSize.width * nextZoom);
-        const newSpacerH = Math.round(baseSize.height * nextZoom);
-
-        spacer.style.width = `${newSpacerW}px`;
-        spacer.style.height = `${newSpacerH}px`;
-        stage.style.transform = `scale(${nextZoom})`;
-
-        const marginLeft = Math.max(0, (viewport.clientWidth - newSpacerW) / 2);
-        const marginTop = Math.max(0, (viewport.clientHeight - newSpacerH) / 2);
-        const viewX = targetClientX - viewportRect.left;
-        const viewY = targetClientY - viewportRect.top;
-
-        viewport.scrollLeft = Math.max(0, marginLeft + baseX * nextZoom - viewX);
-        viewport.scrollTop = Math.max(0, marginTop + baseY * nextZoom - viewY);
-      }
-
-      zoomRef.current = nextZoom;
-      setZoom(nextZoom);
-      if (nextZoom === 1) {
-        setPanToolActive(false);
-      }
-      scheduleCalcOffset();
-    },
-    [scheduleCalcOffset]
-  );
-
-  const resetZoom = useCallback(() => {
-    const viewport = scrollViewportRef.current;
-    const spacer = spacerRef.current;
-    const stage = stageRef.current;
-    const baseSize = baseDisplaySizeRef.current;
-
-    if (spacer && baseSize) {
-      spacer.style.width = `${baseSize.width}px`;
-      spacer.style.height = `${baseSize.height}px`;
-    }
-    if (stage) {
-      stage.style.transform = 'scale(1)';
-    }
-    if (viewport) {
-      viewport.scrollLeft = 0;
-      viewport.scrollTop = 0;
-    }
-
-    zoomRef.current = 1;
-    setZoom(1);
-    setPanToolActive(false);
-    scheduleCalcOffset();
-  }, [scheduleCalcOffset]);
-
-  useEffect(() => {
-    const viewport = scrollViewportRef.current;
-    if (!viewport) return;
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (!e.touches || e.touches.length !== 2) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const t0 = e.touches[0];
-      const t1 = e.touches[1];
-      const dist = Math.max(
-        1,
-        Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
-      );
-      const midX = (t0.clientX + t1.clientX) / 2;
-      const midY = (t0.clientY + t1.clientY) / 2;
-      pinchStateRef.current = { lastDist: dist, lastMidX: midX, lastMidY: midY };
-      isPinchingRef.current = true;
-      setIsPinching(true);
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!e.touches || e.touches.length !== 2) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const t0 = e.touches[0];
-      const t1 = e.touches[1];
-      const dist = Math.max(
-        1,
-        Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
-      );
-      const midX = (t0.clientX + t1.clientX) / 2;
-      const midY = (t0.clientY + t1.clientY) / 2;
-      if (!pinchStateRef.current) {
-        pinchStateRef.current = { lastDist: dist, lastMidX: midX, lastMidY: midY };
-        isPinchingRef.current = true;
-        setIsPinching(true);
-        return;
-      }
-      const scaleFactor = dist / pinchStateRef.current.lastDist;
-      const nextZoom = zoomRef.current * scaleFactor;
-      applyAnchoredZoom(
-        nextZoom,
-        midX,
-        midY,
-        pinchStateRef.current.lastMidX,
-        pinchStateRef.current.lastMidY
-      );
-      pinchStateRef.current = { lastDist: dist, lastMidX: midX, lastMidY: midY };
-    };
-
-    const handleTouchEndOrCancel = (e: TouchEvent) => {
-      const touchCount = e.touches?.length ?? 0;
-      if (touchCount < 2) {
-        pinchStateRef.current = null;
-      }
-      if (touchCount === 0 && isPinchingRef.current) {
-        isPinchingRef.current = false;
-        setIsPinching(false);
-        setZoom(zoomRef.current);
-        scheduleCalcOffset();
-      }
-    };
-
-    const handleWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
-      const zoomFactor = Math.exp(-clampedDelta * 0.003);
-      applyAnchoredZoom(zoomRef.current * zoomFactor, e.clientX, e.clientY);
-    };
-
-    const handleScroll = () => {
-      scheduleCalcOffset();
-    };
-
-    viewport.addEventListener('touchstart', handleTouchStart, { passive: false });
-    viewport.addEventListener('touchmove', handleTouchMove, { passive: false });
-    viewport.addEventListener('touchend', handleTouchEndOrCancel, { passive: true });
-    viewport.addEventListener('touchcancel', handleTouchEndOrCancel, { passive: true });
-    viewport.addEventListener('wheel', handleWheel, { passive: false });
-    viewport.addEventListener('scroll', handleScroll, { passive: true });
-
-    return () => {
-      viewport.removeEventListener('touchstart', handleTouchStart);
-      viewport.removeEventListener('touchmove', handleTouchMove);
-      viewport.removeEventListener('touchend', handleTouchEndOrCancel);
-      viewport.removeEventListener('touchcancel', handleTouchEndOrCancel);
-      viewport.removeEventListener('wheel', handleWheel);
-      viewport.removeEventListener('scroll', handleScroll);
-    };
-  }, [applyAnchoredZoom, scheduleCalcOffset]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' && e.key !== ' ') return;
-      if (e.repeat) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const activeObj = fabricRef.current?.getActiveObject() as
-        | { isEditing?: boolean }
-        | null
-        | undefined;
-      if (activeObj?.isEditing === true) return;
-
-      e.preventDefault();
-      setIsSpacePanning(true);
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === ' ') {
-        setIsSpacePanning(false);
-      }
-    };
-
-    const handleWindowBlur = () => {
-      setIsSpacePanning(false);
-      panDragRef.current = null;
-      setIsPanningDrag(false);
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleWindowBlur);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleWindowBlur);
-      if (calcOffsetRafRef.current !== null) {
-        cancelAnimationFrame(calcOffsetRafRef.current);
-      }
-    };
-  }, [fabricRef]);
-
-  const isZoomed = Math.round(zoom * 100) !== 100;
-  const isPanMode = panToolActive || isSpacePanning;
-  const showShield = isPinching || isPanMode;
-
-  const panShieldProps: React.HTMLAttributes<HTMLDivElement> = {
-    onPointerDown: (e) => {
-      if (!isPanMode || isPinchingRef.current) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      const viewport = scrollViewportRef.current;
-      if (!viewport) return;
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      panDragRef.current = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        startScrollLeft: viewport.scrollLeft,
-        startScrollTop: viewport.scrollTop,
-      };
-      setIsPanningDrag(true);
-    },
-    onPointerMove: (e) => {
-      const drag = panDragRef.current;
-      const viewport = scrollViewportRef.current;
-      if (!drag || !viewport || drag.pointerId !== e.pointerId) return;
-      e.preventDefault();
-      viewport.scrollLeft = drag.startScrollLeft - (e.clientX - drag.startX);
-      viewport.scrollTop = drag.startScrollTop - (e.clientY - drag.startY);
-    },
-    onPointerUp: (e) => {
-      const drag = panDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      panDragRef.current = null;
-      setIsPanningDrag(false);
-      scheduleCalcOffset();
-    },
-    onPointerCancel: (e) => {
-      const drag = panDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      panDragRef.current = null;
-      setIsPanningDrag(false);
-      scheduleCalcOffset();
-    },
-  };
-
-  return {
-    scrollViewportRef,
-    spacerRef,
-    stageRef,
-    baseDisplaySize,
-    zoom,
-    isZoomed,
-    isPinching,
-    isPinchingRef,
-    isPanMode,
-    isPanningDrag,
-    panToolActive,
-    setPanToolActive,
-    showShield,
-    updateBaseDisplaySize,
-    resetZoom,
-    panShieldProps,
-  };
-}
+// uploadBlobViaSignedUrl, uploadBlobWithRetry, and useCanvasScrollZoom extracted to src/hooks/studio/
 
 export default function CanvasEditor({
   canvasWidthPx,
@@ -915,6 +379,7 @@ export default function CanvasEditor({
   productSlot,
   externalTriggerExportRef,
   externalClearRef,
+  externalJumpToBackRef,
 }: CanvasEditorProps) {
   const makeItYoursDraft = useCartStore((s) => s.makeItYoursDraft);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -971,6 +436,14 @@ export default function CanvasEditor({
 
   const [hasSelection, setHasSelection] = useState(false);
   const [selectedIsText, setSelectedIsText] = useState(false);
+  const [selectedIsImage, setSelectedIsImage] = useState(false);
+  const [isUnderline, setIsUnderline] = useState(false);
+  const [isStrikethrough, setIsStrikethrough] = useState(false);
+  const [charSpacing, setCharSpacing] = useState(0);
+  const [objOpacity, setObjOpacity] = useState(100);
+  const [objAngle, setObjAngle] = useState(0);
+  const [mobileMoreMenuOpen, setMobileMoreMenuOpen] = useState(false);
+  const [imgBrightBoost, setImgBrightBoost] = useState(false);
   const [showShapeGuide, setShowShapeGuide] = useState(true);
   const [showMarginGuides, setShowMarginGuides] = useState(true);
   const [includeMockupProof, setIncludeMockupProof] = useState(
@@ -1151,6 +624,12 @@ export default function CanvasEditor({
     dieCutShape === 'custom';
   const hasAdminTemplatePng = Boolean(templatePngUrl && templatePngUrl.trim().length > 0);
 
+  // Preload all 15 curated Google Fonts when the font drawer opens so each renders in its own typeface
+  useEffect(() => {
+    if (leftTab !== 'fonts') return;
+    CURATED_GOOGLE_FONTS.forEach((f) => loadGoogleFont(f.name));
+  }, [leftTab]);
+
   const activePage = useMemo(
     () => pages.find((p) => p.id === activePageId) ?? pages[0],
     [pages, activePageId]
@@ -1195,8 +674,23 @@ export default function CanvasEditor({
     if (!active || isNonUserCanvasObject(active)) {
       setHasSelection(false);
       setSelectedIsText(false);
+      setSelectedIsImage(false);
+      setMobileMoreMenuOpen(false);
       setTextValue('');
       return;
+    }
+
+    // Direct Empty-Placeholder Trigger (TODO-P3-06):
+    // Tapping an unedited "Your Photo or Logo Here" slot opens the file picker immediately.
+    const taggedActive = active as SchemaBoundObject;
+    const isUneditedPhotoPlaceholder =
+      Boolean(taggedActive.isPlaceholder && !taggedActive.isEdited) &&
+      ((isTextObject(active) &&
+        /your\s+(photo|logo|image)/i.test(active.text ?? '')) ||
+        taggedActive.schemaKey === 'logo' ||
+        taggedActive.schemaKey === 'photo');
+    if (isUneditedPhotoPlaceholder && !isInitializingRef.current) {
+      imageInputRef.current?.click();
     }
 
     if (isButterPaper && !(active as TaggedFabricObject).isButterPaperTileGroup) {
@@ -1206,10 +700,15 @@ export default function CanvasEditor({
     if (active.type === 'image') {
       uploadedPngForCutlineRef.current = active as FabricImage;
       setHasUploadedPngForCutline(true);
+      setSelectedIsImage(true);
+    } else {
+      setSelectedIsImage(false);
     }
 
     setHasSelection(true);
     setIsLocked(Boolean(active.lockMovementX && active.lockMovementY));
+    setObjOpacity(Math.round((active.opacity ?? 1) * 100));
+    setObjAngle(Math.round(((active.angle ?? 0) % 360 + 360) % 360));
     if (typeof active.fill === 'string' && active.fill.startsWith('#')) {
       setFillColor(active.fill);
     }
@@ -1217,10 +716,18 @@ export default function CanvasEditor({
     if (isTextObject(active)) {
       setSelectedIsText(true);
       setTextValue(active.text ?? '');
-      setFontFamily(active.fontFamily ?? 'Inter');
+      const nextFont = active.fontFamily ?? 'Inter';
+      setFontFamily(nextFont);
       setFontSize(Math.round(active.fontSize ?? 42));
-      setIsBold(active.fontWeight === 'bold' || active.fontWeight === 700);
-      setIsItalic(active.fontStyle === 'italic');
+      const support = getFontStyleSupport(nextFont);
+      setIsBold(
+        support.supportsBold &&
+          (active.fontWeight === 'bold' || active.fontWeight === 700)
+      );
+      setIsItalic(support.supportsItalic && active.fontStyle === 'italic');
+      setIsUnderline(Boolean(active.underline));
+      setIsStrikethrough(Boolean(active.linethrough));
+      setCharSpacing(Math.round(active.charSpacing ?? 0));
       const align = active.textAlign;
       setTextAlign(
         align === 'center' || align === 'right' ? align : 'left'
@@ -2504,9 +2011,11 @@ export default function CanvasEditor({
     }
 
     const updateResponsiveScale = () => {
-      const horizontalPadding = window.innerWidth >= 640 ? 32 : 16;
-      const availableWidth = Math.max(200, wrapper.clientWidth - horizontalPadding);
-      const maxHeight = 620;
+      const isMobile = window.innerWidth < 640;
+      const horizontalPadding = isMobile ? 32 : 48;
+      const rawAvailableWidth = Math.max(200, wrapper.clientWidth - horizontalPadding);
+      const availableWidth = isMobile ? rawAvailableWidth * 0.9 : rawAvailableWidth;
+      const maxHeight = isMobile ? 480 : 620;
       const baseScale = Math.min(
         availableWidth / canvasWidthPx,
         maxHeight / canvasHeightPx,
@@ -2530,6 +2039,8 @@ export default function CanvasEditor({
     const handleClearSelection = () => {
       setHasSelection(false);
       setSelectedIsText(false);
+      setSelectedIsImage(false);
+      setMobileMoreMenuOpen(false);
       setTextValue('');
     };
     const handleObjectMoving = (e: { target?: FabricObject }) => {
@@ -3097,6 +2608,8 @@ export default function CanvasEditor({
   }
 
   function handleToggleBold() {
+    const support = getFontStyleSupport(fontFamily);
+    if (!support.supportsBold) return;
     const next = !isBold;
     setIsBold(next);
     const canvas = fabricRef.current;
@@ -3112,6 +2625,8 @@ export default function CanvasEditor({
   }
 
   function handleToggleItalic() {
+    const support = getFontStyleSupport(fontFamily);
+    if (!support.supportsItalic) return;
     const next = !isItalic;
     setIsItalic(next);
     const canvas = fabricRef.current;
@@ -3122,6 +2637,197 @@ export default function CanvasEditor({
       canvas.requestRenderAll();
       setConfirmedUrl(null);
     }
+  }
+
+  function handleToggleUnderline() {
+    const next = !isUnderline;
+    setIsUnderline(next);
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
+      active.set('underline', next);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    }
+  }
+
+  function handleToggleStrikethrough() {
+    const next = !isStrikethrough;
+    setIsStrikethrough(next);
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
+      active.set('linethrough', next);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    }
+  }
+
+  function handleCharSpacingChange(nextSpacing: number) {
+    const clamped = Math.max(-100, Math.min(400, nextSpacing));
+    setCharSpacing(clamped);
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (isTextObject(active)) {
+      hasUserEditedRef.current = true;
+      active.set('charSpacing', clamped);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    }
+  }
+
+  function handleOpacityChange(nextPct: number) {
+    const clamped = Math.max(10, Math.min(100, nextPct));
+    setObjOpacity(clamped);
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (active && !isNonUserCanvasObject(active)) {
+      hasUserEditedRef.current = true;
+      active.set('opacity', clamped / 100);
+      canvas.requestRenderAll();
+      setConfirmedUrl(null);
+    }
+  }
+
+  function handleRotateStep(deltaDeg: number) {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || isNonUserCanvasObject(active)) return;
+    const nextDeg = deltaDeg === 0 ? 0 : (((active.angle ?? 0) + deltaDeg) % 360 + 360) % 360;
+    setObjAngle(Math.round(nextDeg));
+    hasUserEditedRef.current = true;
+    active.set('angle', nextDeg);
+    active.setCoords();
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
+  }
+
+  function handleCenterSelected() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || isNonUserCanvasObject(active)) return;
+    hasUserEditedRef.current = true;
+    canvas.centerObject(active);
+    active.setCoords();
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
+  }
+
+  function handleQuickCropImage() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || active.type !== 'image') return;
+    hasUserEditedRef.current = true;
+    const currentClip = Boolean(active.clipPath);
+    if (currentClip) {
+      active.set('clipPath', undefined);
+    } else {
+      const w = active.width ?? 100;
+      const h = active.height ?? 100;
+      const side = Math.min(w, h);
+      active.set(
+        'clipPath',
+        new Rect({
+          left: -side / 2,
+          top: -side / 2,
+          width: side,
+          height: side,
+          originX: 'left',
+          originY: 'top',
+          rx: 12,
+          ry: 12,
+        })
+      );
+    }
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
+  }
+
+  function handleQuickRemoveBg() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || active.type !== 'image') return;
+    const imgObj = active as FabricImage;
+    try {
+      const el = imgObj.getElement() as HTMLImageElement | HTMLCanvasElement;
+      const w = el.width || 0;
+      const h = el.height || 0;
+      if (!w || !h) return;
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const ctx = off.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(el, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const data = imageData.data;
+      const bgR = data[0];
+      const bgG = data[1];
+      const bgB = data[2];
+      for (let i = 0; i < data.length; i += 4) {
+        const dr = Math.abs(data[i] - bgR);
+        const dg = Math.abs(data[i + 1] - bgG);
+        const db = Math.abs(data[i + 2] - bgB);
+        if (dr < 28 && dg < 28 && db < 28) {
+          data[i + 3] = 0;
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+      const nextUrl = off.toDataURL('image/png');
+      void FabricImage.fromURL(nextUrl).then((nextImg) => {
+        nextImg.set({
+          left: imgObj.left,
+          top: imgObj.top,
+          scaleX: imgObj.scaleX,
+          scaleY: imgObj.scaleY,
+          angle: imgObj.angle,
+          opacity: imgObj.opacity,
+        });
+        canvas.remove(imgObj);
+        canvas.add(nextImg);
+        canvas.setActiveObject(nextImg);
+        keepBleedGuideOnTop(canvas);
+        canvas.requestRenderAll();
+        setConfirmedUrl(null);
+      });
+    } catch {
+      setErrorMsg('Cannot auto-remove background on cross-origin images.');
+    }
+  }
+
+  function handleQuickAdjustBrightness() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (!active || isNonUserCanvasObject(active)) return;
+    const nextBoost = !imgBrightBoost;
+    setImgBrightBoost(nextBoost);
+    active.set('opacity', nextBoost ? 0.85 : 1);
+    setObjOpacity(nextBoost ? 85 : 100);
+    canvas.requestRenderAll();
+    setConfirmedUrl(null);
+  }
+
+  function handleDeselectCanvas() {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    setHasSelection(false);
+    setSelectedIsText(false);
+    setSelectedIsImage(false);
+    setMobileMoreMenuOpen(false);
+    setTextValue('');
   }
 
   function handleColorChange(nextColor: string) {
@@ -3866,6 +3572,18 @@ export default function CanvasEditor({
         updated_at: Date.now(),
       });
 
+      const hasBlankBack =
+        workingPages.length <= 1 ||
+        workingPages.some((p) => {
+          const isBack =
+            p.id.toLowerCase().includes('back') ||
+            p.id.toLowerCase().includes('inside') ||
+            p.label.toLowerCase().includes('back');
+          if (!isBack) return false;
+          const objs = (p.fabricJson as { objects?: unknown[] } | null)?.objects;
+          return !Array.isArray(objs) || objs.length === 0;
+        });
+
       setConfirmedUrl(primaryProofUrl);
       onDesignConfirmed({
         designFileUrl: primaryRawUrl,
@@ -3885,6 +3603,7 @@ export default function CanvasEditor({
         exportedPages,
         shapeMask: dieCutShape,
         preflight: preflightReport,
+        hasBlankBack,
       });
     } catch (err) {
       setErrorMsg(
@@ -3945,6 +3664,36 @@ export default function CanvasEditor({
   if (externalClearRef) {
     externalClearRef.current = handleClearCanvas;
   }
+  if (externalJumpToBackRef) {
+    externalJumpToBackRef.current = (mode: 'duplicate' | 'blank') => {
+      const canvas = fabricRef.current;
+      const frontJson = canvas ? serializeUserObjectsToJson(canvas) : null;
+      const backSlot = pages.find(
+        (p) =>
+          p.id.toLowerCase().includes('back') ||
+          p.id.toLowerCase().includes('inside') ||
+          p.label.toLowerCase().includes('back')
+      );
+      if (backSlot) {
+        void (async () => {
+          await handleSelectPage(backSlot.id);
+          if (mode === 'duplicate' && frontJson && fabricRef.current) {
+            await loadPageOntoCanvas(fabricRef.current, {
+              ...backSlot,
+              fabricJson: frontJson,
+            });
+            fabricRef.current.renderAll();
+            setConfirmedUrl(null);
+          }
+        })();
+      } else if (isCarryBag && !carryBagBackEnabled) {
+        setCarryBagBackEnabled(true);
+        onCarryBagBackChange?.(true);
+      }
+    };
+  }
+
+  const activeFontSupport = getFontStyleSupport(fontFamily);
 
   const outerDimLabel = marginGeometry.trimWidthMm
     ? `${(marginGeometry.trimWidthMm / 10).toFixed(1)}cm × ${(marginGeometry.trimHeightMm / 10).toFixed(1)}cm`
@@ -3996,31 +3745,7 @@ export default function CanvasEditor({
           className="hidden"
         />
 
-        {/* Desktop Left Icon Rail (w-20) */}
-        <nav
-          aria-label="Studio Tools Rail"
-          className="relative z-40 hidden w-20 shrink-0 flex-col items-center gap-1 border-r border-zinc-200 bg-white py-2 lg:flex"
-        >
-          {RAIL_ITEMS.map(({ id, label, Icon }) => {
-            const active = leftTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setLeftTab((prev) => (prev === id ? null : id))}
-                className={`flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                  active
-                    ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
-                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <StudioIconRail leftTab={leftTab} onSelectTab={setLeftTab} />
 
         {/* Click-Outside Backdrop (Desktop Overlay & Mobile Bottom Sheet) */}
         {leftTab !== null && (
@@ -4145,81 +3870,15 @@ export default function CanvasEditor({
               )}
 
               {leftTab === 'fonts' && (
-                <div className="space-y-3">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-                    <input
-                      type="text"
-                      value={fontSearch}
-                      onChange={(e) => setFontSearch(e.target.value)}
-                      placeholder="Search fonts..."
-                      aria-label="Search fonts"
-                      className="min-h-[40px] w-full rounded-xl border border-zinc-300 bg-zinc-50 pl-8 pr-3 text-xs text-zinc-900 focus-visible:border-blue-600 focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        { id: 'all', label: 'All' },
-                        { id: 'project', label: 'In this project' },
-                        { id: 'Traditional', label: 'Traditional' },
-                        { id: 'Modern', label: 'Modern' },
-                        { id: 'Script', label: 'Script' },
-                      ] as const
-                    ).map((pill) => (
-                      <button
-                        key={pill.id}
-                        type="button"
-                        aria-pressed={fontFilter === pill.id}
-                        onClick={() => setFontFilter(pill.id)}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-                          fontFilter === pill.id
-                            ? 'border-blue-700 bg-blue-50 text-blue-700'
-                            : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
-                        }`}
-                      >
-                        {pill.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {filteredFonts.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-zinc-500">
-                        No matching fonts found.
-                      </p>
-                    ) : (
-                      filteredFonts.map((f) => {
-                        const isActiveFont =
-                          fontFamily.toLowerCase() === f.name.toLowerCase();
-                        return (
-                          <button
-                            key={f.name}
-                            type="button"
-                            aria-pressed={isActiveFont}
-                            onClick={() => handleFontFamilyChange(f.name)}
-                            className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                              isActiveFont
-                                ? 'border-blue-700 bg-blue-50 text-blue-800 ring-1 ring-blue-700'
-                                : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50'
-                            }`}
-                          >
-                            <span
-                              className="text-sm font-medium"
-                              style={{ fontFamily: `"${f.name}", sans-serif` }}
-                            >
-                              {f.name}
-                            </span>
-                            <span className="text-[10px] font-semibold text-zinc-400">
-                              {f.category}
-                            </span>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
+                <StudioFontDrawer
+                  fontSearch={fontSearch}
+                  onFontSearchChange={setFontSearch}
+                  fontFilter={fontFilter}
+                  onFontFilterChange={setFontFilter}
+                  filteredFonts={filteredFonts}
+                  activeFontFamily={fontFamily}
+                  onSelectFont={handleFontFamilyChange}
+                />
               )}
 
               {leftTab === 'uploads' && (
@@ -4520,163 +4179,36 @@ export default function CanvasEditor({
           ref={wrapperRef}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#F4F4F5]"
         >
-          {/* Top-right status pills: Safety Area & Bleed */}
-          <div className="pointer-events-none absolute right-3 top-3 z-30 flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Safety Area
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm">
-              <span className="h-2 w-2 rounded-full bg-blue-600" />
-              Bleed
-            </span>
-          </div>
+          <StudioHeader presetShortLabel={marginGeometry.preset.shortLabel} />
 
-          {/* Desktop Top Contextual Formatting Toolbar (ONLY when object selected) */}
-          {hasSelection && (
-            <div className="pointer-events-none absolute inset-x-0 top-3 z-30 hidden justify-center px-4 lg:flex">
-              <div
-                role="toolbar"
-                aria-label="Object formatting toolbar"
-                className="pointer-events-auto inline-flex flex-wrap items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-3 py-1.5 shadow-lg backdrop-blur-sm"
-              >
-                {selectedIsText ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setLeftTab('fonts')}
-                      className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-bold text-zinc-800 hover:bg-zinc-100"
-                    >
-                      {fontFamily}
-                    </button>
-                    <div className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-1 py-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleFontSizeChange(fontSize - 2)}
-                        aria-label="Decrease font size"
-                        className="rounded p-1 text-zinc-700 hover:bg-zinc-100"
-                      >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                      <span className="min-w-[1.75rem] text-center text-xs font-bold tabular-nums text-zinc-900">
-                        {fontSize}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleFontSizeChange(fontSize + 2)}
-                        aria-label="Increase font size"
-                        className="rounded p-1 text-zinc-700 hover:bg-zinc-100"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <label
-                      title="Text Color"
-                      className="inline-flex cursor-pointer items-center rounded-full border border-zinc-300 p-0.5"
-                    >
-                      <span
-                        className="h-5 w-5 rounded-full"
-                        style={{ backgroundColor: fillColor }}
-                      />
-                      <input
-                        type="color"
-                        value={fillColor}
-                        onChange={(e) => handleColorChange(e.target.value)}
-                        className="sr-only"
-                        aria-label="Object Color"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleToggleBold}
-                      aria-pressed={isBold}
-                      aria-label="Bold"
-                      className={`rounded-lg p-1.5 ${
-                        isBold ? 'bg-blue-700 text-white' : 'text-zinc-700 hover:bg-zinc-100'
-                      }`}
-                    >
-                      <Bold className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="h-4 w-px bg-zinc-200" />
-                    <button
-                      type="button"
-                      onClick={() => handleTextAlignChange('left')}
-                      aria-pressed={textAlign === 'left'}
-                      aria-label="Align Left"
-                      className={`rounded-lg p-1.5 ${
-                        textAlign === 'left' ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
-                      }`}
-                    >
-                      <AlignLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTextAlignChange('center')}
-                      aria-pressed={textAlign === 'center'}
-                      aria-label="Align Center"
-                      className={`rounded-lg p-1.5 ${
-                        textAlign === 'center' ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
-                      }`}
-                    >
-                      <AlignCenter className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTextAlignChange('right')}
-                      aria-pressed={textAlign === 'right'}
-                      aria-label="Align Right"
-                      className={`rounded-lg p-1.5 ${
-                        textAlign === 'right' ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
-                      }`}
-                    >
-                      <AlignRight className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                ) : (
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${activeDpiLabel.cls}`}
-                  >
-                    {activeDpiLabel.text}
-                  </span>
-                )}
-                <span className="h-4 w-px bg-zinc-200" />
-                <button
-                  type="button"
-                  onClick={handleBringForward}
-                  aria-label="Bring Forward"
-                  title="Bring Forward"
-                  className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSendBackward}
-                  aria-label="Send Backward"
-                  title="Send Backward"
-                  className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100"
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDeleteSelected}
-                  aria-label="Delete Selected"
-                  title="Delete"
-                  className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
+          <StudioFormattingBar
+            visible={hasSelection}
+            selectedIsText={selectedIsText}
+            fontFamily={fontFamily}
+            fontSize={fontSize}
+            fillColor={fillColor}
+            isBold={isBold}
+            supportsBold={activeFontSupport.supportsBold}
+            textAlign={textAlign}
+            isLocked={isLocked}
+            onOpenFonts={() => setLeftTab('fonts')}
+            onFontSizeChange={handleFontSizeChange}
+            onColorChange={handleColorChange}
+            onToggleBold={handleToggleBold}
+            onTextAlignChange={handleTextAlignChange}
+            onBringForward={handleBringForward}
+            onSendBackward={handleSendBackward}
+            onDuplicate={() => void handleDuplicateSelected()}
+            onToggleLock={handleToggleLock}
+            onDelete={handleDeleteSelected}
+          />
 
           {/* Scrollable CSS Zoom Viewport */}
           <div className="relative flex min-h-0 w-full flex-1 flex-col">
             <div
               ref={scrollViewportRef}
               data-testid="canvas-scroll-viewport"
-              className="flex min-h-[340px] w-full max-w-full flex-1 overflow-auto overscroll-auto px-3 pb-16 pt-14 lg:min-h-0 lg:px-6"
+              className="flex min-h-[340px] w-full max-w-full flex-1 overflow-auto overscroll-auto px-4 pb-16 pt-16 lg:min-h-0 lg:px-6 lg:pt-14"
             >
               <div
                 ref={spacerRef}
@@ -4738,60 +4270,38 @@ export default function CanvasEditor({
               </div>
             </div>
 
-            {/* Inline Floating Object Action Pill (Lock / Unlock | Duplicate | Delete) */}
-            {hasSelection && (
-              <div
-                role="group"
-                aria-label="Object quick actions"
-                className="absolute bottom-14 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/95 px-2 py-1 shadow-lg backdrop-blur-sm lg:bottom-4"
-              >
-                <button
-                  type="button"
-                  onClick={handleToggleLock}
-                  aria-pressed={isLocked}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                    isLocked
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'text-zinc-700 hover:bg-zinc-100'
-                  }`}
-                >
-                  {isLocked ? (
-                    <Lock className="h-3.5 w-3.5" />
-                  ) : (
-                    <Unlock className="h-3.5 w-3.5" />
-                  )}
-                  <span>{isLocked ? 'Unlock' : 'Lock'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDuplicateSelected()}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Duplicate</span>
-                </button>
-                <span className="h-4 w-px bg-zinc-200" />
-                <button
-                  type="button"
-                  onClick={handleDeleteSelected}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete</span>
-                </button>
-              </div>
-            )}
+            <StudioSelectionPill
+              visible={hasSelection}
+              isLocked={isLocked}
+              moreMenuOpen={mobileMoreMenuOpen}
+              onToggleLock={handleToggleLock}
+              onDuplicate={() => void handleDuplicateSelected()}
+              onDelete={handleDeleteSelected}
+              onToggleMoreMenu={() => setMobileMoreMenuOpen((prev) => !prev)}
+              onBringForward={() => {
+                handleBringForward();
+                setMobileMoreMenuOpen(false);
+              }}
+              onSendBackward={() => {
+                handleSendBackward();
+                setMobileMoreMenuOpen(false);
+              }}
+              onCenter={() => {
+                handleCenterSelected();
+                setMobileMoreMenuOpen(false);
+              }}
+            />
 
             {/* Outer Physical Dimension Callout */}
             <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden rounded-full border border-zinc-200 bg-white/90 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-zinc-600 shadow-sm sm:inline-flex">
               {outerDimLabel}
             </div>
 
-            {/* Always-Visible Pinned Zoom Pill (Preserved 2134660) */}
+            {/* Always-Visible Pinned Zoom Pill (Preserved 2134660, centered) */}
             <div
               role="group"
               aria-label="Zoom Navigation Controls"
-              className="absolute bottom-3 right-3 z-40 inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-zinc-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
+              className="absolute bottom-3 left-1/2 z-40 inline-flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-nowrap items-center gap-1 whitespace-nowrap rounded-full border border-zinc-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
             >
               <button
                 type="button"
@@ -4923,94 +4433,42 @@ export default function CanvasEditor({
             </div>
           )}
 
-          {/* Mobile Contextual Strip Above Bottom Dock */}
-          {hasSelection && (
-            <div className="flex items-center gap-2 overflow-x-auto border-t border-zinc-200 bg-white px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">
-              {QUICK_COLOR_SWATCHES.slice(0, 5).map((sw) => (
-                <button
-                  key={sw.hex}
-                  type="button"
-                  onClick={() => handleColorChange(sw.hex)}
-                  aria-label={`Color ${sw.name}`}
-                  className="h-7 w-7 shrink-0 rounded-full border border-zinc-300"
-                  style={{ backgroundColor: sw.hex }}
-                />
-              ))}
-              {selectedIsText && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleFontSizeChange(fontSize - 2)}
-                    className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
-                  >
-                    A-
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleFontSizeChange(fontSize + 2)}
-                    className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
-                  >
-                    A+
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={handleToggleLock}
-                className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
-              >
-                {isLocked ? 'Unlock' : 'Lock'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDuplicateSelected()}
-                className="min-h-[36px] shrink-0 rounded-lg border border-zinc-200 px-2.5 text-xs font-bold text-zinc-700"
-              >
-                Duplicate
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteSelected}
-                className="min-h-[36px] shrink-0 rounded-lg border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-red-700"
-              >
-                Delete
-              </button>
-            </div>
-          )}
-
-          {/* Sleek Dark Mobile Bottom Dock (h-16 bg-[#090D16] text-white, 5 clean tabs) */}
-          <nav
-            aria-label="Mobile Studio Dock"
-            className="relative z-40 flex h-16 shrink-0 items-center justify-between gap-1 border-t border-white/10 bg-[#090D16] px-2 text-white lg:hidden"
-          >
-            {(
-              [
-                { id: 'product', label: 'Product', Icon: Box },
-                { id: 'text', label: 'Text', Icon: Type },
-                { id: 'uploads', label: 'Uploads', Icon: ImagePlus },
-                { id: 'background', label: 'BG', Icon: Palette },
-                { id: 'guides', label: 'Guides', Icon: SlidersHorizontal },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = leftTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setLeftTab((prev) => (prev === id ? null : id))}
-                  className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[11px] font-semibold transition ${
-                    active
-                      ? 'bg-blue-700 text-white shadow-sm'
-                      : 'text-slate-300 active:bg-white/10'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <StudioMobileDock
+            hasSelection={hasSelection}
+            selectedIsText={selectedIsText}
+            selectedIsImage={selectedIsImage}
+            leftTab={leftTab}
+            onToggleTab={(id) => setLeftTab((prev) => (prev === id ? null : id))}
+            fillColor={fillColor}
+            fontFamily={fontFamily}
+            fontSize={fontSize}
+            isBold={isBold}
+            isItalic={isItalic}
+            isUnderline={isUnderline}
+            isStrikethrough={isStrikethrough}
+            supportsBold={activeFontSupport.supportsBold}
+            supportsItalic={activeFontSupport.supportsItalic}
+            textAlign={textAlign}
+            charSpacing={charSpacing}
+            objOpacity={objOpacity}
+            objAngle={objAngle}
+            onColorChange={handleColorChange}
+            onOpenFonts={() => setLeftTab('fonts')}
+            onToggleBold={handleToggleBold}
+            onToggleItalic={handleToggleItalic}
+            onToggleUnderline={handleToggleUnderline}
+            onToggleStrikethrough={handleToggleStrikethrough}
+            onFontSizeChange={handleFontSizeChange}
+            onTextAlignChange={handleTextAlignChange}
+            onCharSpacingChange={handleCharSpacingChange}
+            onOpacityChange={handleOpacityChange}
+            onRotateStep={handleRotateStep}
+            onReplaceImage={() => imageInputRef.current?.click()}
+            onCropImage={handleQuickCropImage}
+            onRemoveBg={handleQuickRemoveBg}
+            onAdjustImage={handleQuickAdjustBrightness}
+            onDone={handleDeselectCanvas}
+          />
 
           {errorMsg && (
             <div

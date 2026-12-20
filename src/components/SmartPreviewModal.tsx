@@ -244,7 +244,7 @@ export default function SmartPreviewModal({
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <CheckCircle2 className="h-4 w-4" />
-            <span>Approve Proof &amp; Add to Cart</span>
+            <span>Approve Proof &amp; Choose Options</span>
           </button>
         </div>
       </div>

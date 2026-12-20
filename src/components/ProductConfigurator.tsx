@@ -361,11 +361,6 @@ export default function ProductConfigurator({
             <div className="mt-2.5 flex flex-wrap gap-2">
               {uniqueFinishes.map((finish) => {
                 const isSelected = selectedVariant?.finish === finish;
-                const matchingForCurrentGsm = availableVariants.find(
-                  (v) =>
-                    v.finish === finish &&
-                    v.paper_gsm === selectedVariant?.paper_gsm
-                );
                 return (
                   <button
                     key={finish}
@@ -380,15 +375,23 @@ export default function ProductConfigurator({
                   >
                     {isSelected && <Check className="h-3.5 w-3.5" />}
                     <span>{finish}</span>
-                    {!matchingForCurrentGsm && (
-                      <span className="text-[11px] font-normal text-slate-600">
-                        (switches stock)
-                      </span>
-                    )}
                   </button>
                 );
               })}
             </div>
+            {uniqueFinishes.some(
+              (finish) =>
+                !availableVariants.some(
+                  (v) =>
+                    v.finish === finish &&
+                    v.paper_gsm === selectedVariant?.paper_gsm
+                )
+            ) && (
+              <p className="mt-2 text-xs text-slate-600">
+                Selecting a finish not paired with {selectedVariant?.paper_gsm} will
+                automatically switch to a compatible paper GSM stock.
+              </p>
+            )}
           </div>
 
           {/* Direct Variant Cards with Dimensions & Modifier */}
@@ -768,41 +771,43 @@ export default function ProductConfigurator({
         aria-live="polite"
         className="rounded-2xl border border-slate-200/90 bg-[#FAF9F6] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
       >
-        <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
-          <span>Base Unit Price</span>
-          <span className="font-medium tabular-nums text-slate-900">
+        <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
+          <span className="min-w-0">Base Unit Price</span>
+          <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-slate-900">
             {formatINR(pricing.baseUnitPrice)}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-slate-600">
-          <span>
+        <div className="mt-1.5 flex items-center justify-between gap-3 text-sm text-slate-600">
+          <span className="min-w-0">
             Variant Modifier ({selectedVariant?.paper_gsm ?? 'Standard'} /{' '}
             {selectedVariant?.finish ?? 'Default'})
           </span>
-          <span className="font-medium tabular-nums text-slate-900">
+          <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-slate-900">
             +{formatINR(pricing.variantModifier)}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-slate-600">
-          <span>Net Rate ({pricing.appliedSlab.discount_pct}% Slab Off)</span>
-          <span className="font-semibold tabular-nums text-emerald-700">
+        <div className="mt-1.5 flex items-center justify-between gap-3 text-sm text-slate-600">
+          <span className="min-w-0">
+            Net Rate ({pricing.appliedSlab.discount_pct}% Slab Off)
+          </span>
+          <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-emerald-700">
             {formatINR(pricing.unitRate)} / unit
           </span>
         </div>
 
         <div className="my-3 border-t border-slate-200" />
 
-        <div className="flex items-center justify-between gap-2 text-sm text-slate-700">
-          <span className="tabular-nums">
+        <div className="flex items-center justify-between gap-3 text-sm text-slate-700">
+          <span className="min-w-0 tabular-nums">
             Subtotal ({pricing.quantity} &times; {formatINR(pricing.unitRate)})
           </span>
-          <span className="font-semibold tabular-nums text-slate-900">
+          <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-slate-900">
             {formatINR(pricing.subtotal)}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-slate-700">
-          <span>GST (18%)</span>
-          <span className="font-semibold tabular-nums text-slate-900">
+        <div className="mt-1.5 flex items-center justify-between gap-3 text-sm text-slate-700">
+          <span className="min-w-0">GST (18%)</span>
+          <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-slate-900">
             {formatINR(pricing.gstAmount)}
           </span>
         </div>

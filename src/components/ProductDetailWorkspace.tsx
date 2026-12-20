@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import { CheckCircle2, Layers, Maximize2, ShieldCheck, Truck } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Layers, Maximize2, ShieldCheck, Truck } from 'lucide-react';
 import ProductConfigurator, {
   type ActivePdpSpecs,
 } from '@/components/ProductConfigurator';
@@ -33,6 +33,8 @@ export default function ProductDetailWorkspace({
     brochureSize: 'DL',
     dieCutShape: 'none',
   });
+
+  const [specsExpandedMobile, setSpecsExpandedMobile] = useState(false);
 
   const handleActiveSpecsChange = useCallback((specs: ActivePdpSpecs) => {
     setActiveSpecs(specs);
@@ -84,10 +86,24 @@ export default function ProductDetailWorkspace({
 
               {customSpecs.length > 0 && (
                 <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                  <div className="border-b border-slate-200 bg-slate-100/70 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Print Specifications
-                  </div>
-                  <dl className="divide-y divide-slate-200 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSpecsExpandedMobile((prev) => !prev)}
+                    aria-expanded={specsExpandedMobile}
+                    className="flex min-h-[44px] w-full items-center justify-between border-b border-slate-200 bg-slate-100/70 px-3.5 py-2 text-left text-xs font-bold uppercase tracking-wider text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 lg:pointer-events-none"
+                  >
+                    <span>Print Specifications</span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-slate-500 transition-transform lg:hidden ${
+                        specsExpandedMobile ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  <dl
+                    className={`divide-y divide-slate-200 text-xs ${
+                      specsExpandedMobile ? 'block' : 'hidden lg:block'
+                    }`}
+                  >
                     {customSpecs.map((spec, idx) => (
                       <div
                         key={`${spec.key}-${idx}`}
@@ -146,11 +162,31 @@ export default function ProductDetailWorkspace({
         </div>
 
         {/* Right Column: Interactive Configurator */}
-        <div className="lg:col-span-7">
+        <div id="pdp-configurator" className="lg:col-span-7">
           <ProductConfigurator
             product={product}
             onActiveSpecsChange={handleActiveSpecsChange}
           />
+        </div>
+      </div>
+
+      {/* Compact Sticky Mobile Summary Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-2.5 shadow-[0_-4px_16px_rgba(9,13,22,0.08)] backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate text-xs font-bold text-slate-900">
+              {product.name}
+            </div>
+            <div className="truncate text-[11px] font-medium tabular-nums text-slate-600">
+              {activeSpecs.materialTag ?? 'Standard'} &middot; {activeSpecs.quantity} pcs
+            </div>
+          </div>
+          <a
+            href="#pdp-configurator"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+          >
+            Configure
+          </a>
         </div>
       </div>
 

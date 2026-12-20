@@ -14,7 +14,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { NAVBAR_QUICK_CATEGORIES } from '@/lib/constants';
+import { NAVBAR_QUICK_CATEGORIES, PRINT_CATEGORIES } from '@/lib/constants';
 import { logoUrl, pressName } from '@/config/branding';
 import { createClient } from '@/lib/supabase/client';
 import { useCartStore } from '@/store/useCartStore';
@@ -204,7 +204,7 @@ export default function Navbar() {
                 href="/#categories"
                 className="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-md bg-blue-50/90 px-2.5 py-1.5 text-xs font-bold text-blue-700 ring-1 ring-blue-200/70 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
-                All Categories (16)
+                All Categories ({PRINT_CATEGORIES.length})
               </Link>
             </nav>
           </div>
@@ -303,7 +303,7 @@ export default function Navbar() {
                 onClick={() => setMobileMenuOpen(false)}
                 className="col-span-2 flex min-h-[44px] items-center justify-center rounded-md bg-blue-50 px-3 py-2 text-center text-sm font-bold text-blue-700 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
-                View All 16 Categories
+                View All {PRINT_CATEGORIES.length} Categories
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
