@@ -5,7 +5,6 @@ import { CheckCircle2, ChevronDown, Layers, Maximize2, ShieldCheck, Truck } from
 import ProductConfigurator, {
   type ActivePdpSpecs,
 } from '@/components/ProductConfigurator';
-import TemplateGallery from '@/components/TemplateGallery';
 import type { DesignTemplate } from '@/config/designTemplates';
 import type { CustomSpec, ProductWithVariants } from '@/types/database';
 
@@ -20,7 +19,6 @@ export default function ProductDetailWorkspace({
   product,
   heroImageUrl,
   customSpecs,
-  templates,
 }: ProductDetailWorkspaceProps) {
   const [activeSpecs, setActiveSpecs] = useState<ActivePdpSpecs>({
     variantId: product.product_variants?.[0]?.id ?? '',
@@ -189,20 +187,6 @@ export default function ProductDetailWorkspace({
           </a>
         </div>
       </div>
-
-      {/* Module 10: Pre-Made Template Gallery synced with active PDP specs */}
-      <TemplateGallery
-        product={product}
-        templates={templates}
-        activeVariantId={activeSpecs.variantId}
-        quantity={activeSpecs.quantity}
-        sizeTag={activeSpecs.sizeTag}
-        foldTag={activeSpecs.foldTag}
-        shapeTag={activeSpecs.shapeTag}
-        materialTag={activeSpecs.materialTag}
-        brochureFold={activeSpecs.brochureFold}
-        dieCutShape={activeSpecs.dieCutShape}
-      />
     </>
   );
 }

@@ -4,7 +4,7 @@ export type UserRole = 'customer' | 'admin';
 
 export type ProductCategory = PrintCategory;
 
-export type PaymentStatus = 'pending' | 'paid' | 'failed';
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
 
 export type OrderStatus = 'received' | 'printing' | 'dispatched' | 'delivered';
 

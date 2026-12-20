@@ -1,8 +1,9 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
 import { z } from 'zod';
 import { calculatePricing, roundCurrency, sortQuantitySlabs } from '@/lib/pricing';
-import { createAdminClient } from '@/lib/supabase/server';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
 import type { OrderItem, ProductWithVariants } from '@/types/database';
 
 const PRICE_TOLERANCE = 0.01;
@@ -45,6 +46,18 @@ export async function POST(request: Request) {
             'Razorpay server credentials (NEXT_PUBLIC_RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured.',
         },
         { status: 500 }
+      );
+    }
+
+    const supabaseSession = createClient();
+    const {
+      data: { user },
+    } = await supabaseSession.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Authentication required to create an order.' },
+        { status: 401 }
       );
     }
 
@@ -243,6 +256,61 @@ export async function POST(request: Request) {
       currency: 'INR',
       receipt,
     });
+
+    const pendingOrderNumber = `PF-${Date.now().toString(36).toUpperCase()}-${crypto
+      .randomBytes(2)
+      .toString('hex')
+      .toUpperCase()}`;
+
+    const { error: pendingInsertError } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        order_number: pendingOrderNumber,
+        user_id: user.id,
+        customer_name:
+          (typeof user.user_metadata?.full_name === 'string' &&
+            user.user_metadata.full_name.trim()) ||
+          user.email ||
+          'Pending Checkout',
+        customer_phone:
+          (typeof user.user_metadata?.phone === 'string' &&
+            user.user_metadata.phone.trim()) ||
+          'Pending',
+        shipping_address: {
+          full_name:
+            (typeof user.user_metadata?.full_name === 'string' &&
+              user.user_metadata.full_name.trim()) ||
+            user.email ||
+            'Pending Checkout',
+          phone:
+            (typeof user.user_metadata?.phone === 'string' &&
+              user.user_metadata.phone.trim()) ||
+            'Pending',
+          email: user.email ?? '',
+          address_line1: 'Pending Checkout',
+          city: 'Pending',
+          state: 'Pending',
+          postal_code: '000000',
+          country: 'India',
+        },
+        items: verifiedItems,
+        subtotal: totalSubtotal,
+        gst_amount: totalGst,
+        total_amount: totalAmount,
+        razorpay_order_id: rzpOrder.id,
+        payment_status: 'pending',
+        order_status: 'received',
+      });
+
+    if (pendingInsertError) {
+      return NextResponse.json(
+        {
+          error:
+            pendingInsertError.message || 'Failed to persist pending order.',
+        },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({
       orderId: rzpOrder.id,

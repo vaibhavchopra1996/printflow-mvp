@@ -1,9 +1,24 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createAdminClient } from '@/lib/supabase/server';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.cdr']);
+const ADMIN_ONLY_FOLDERS = new Set(['templates', 'products']);
+const EXTENSION_MIME_ALLOWLIST: Record<string, Set<string>> = {
+  '.png': new Set(['image/png']),
+  '.jpg': new Set(['image/jpeg', 'image/jpg']),
+  '.jpeg': new Set(['image/jpeg', 'image/jpg']),
+  '.webp': new Set(['image/webp']),
+  '.pdf': new Set(['application/pdf']),
+  '.cdr': new Set([
+    'application/octet-stream',
+    'application/x-cdr',
+    'application/coreldraw',
+    'application/vnd.corel-draw',
+    'image/x-coreldraw',
+  ]),
+};
 
 const SignedUploadSchema = z.object({
   folder: z.enum(['studio', 'uploads', 'templates', 'products']),
@@ -37,17 +52,57 @@ export async function POST(request: Request) {
       );
     }
 
-    const { folder, productSlug, fileName } = parsed.data;
+    const { folder, productSlug, fileName, contentType } = parsed.data;
     const ext = getExtension(fileName);
+
+    if (ADMIN_ONLY_FOLDERS.has(folder)) {
+      const supabaseSession = createClient();
+      const {
+        data: { user },
+      } = await supabaseSession.auth.getUser();
+
+      if (!user) {
+        return NextResponse.json(
+          { error: 'Authentication required for admin folder uploads.' },
+          { status: 401 }
+        );
+      }
+
+      const { data: profile } = await supabaseSession
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (profile?.role !== 'admin') {
+        return NextResponse.json(
+          { error: 'Admin privileges required for this upload folder.' },
+          { status: 403 }
+        );
+      }
+    }
 
     if (!ALLOWED_EXTENSIONS.has(ext)) {
       return NextResponse.json(
         {
           error:
-            'Unsupported file extension. Allowed formats: .png, .jpg, .jpeg, .pdf, .cdr',
+            'Unsupported file extension. Allowed formats: .png, .jpg, .jpeg, .webp, .pdf, .cdr',
         },
         { status: 400 }
       );
+    }
+
+    if (contentType) {
+      const normalizedMime = contentType.split(';')[0].trim().toLowerCase();
+      const allowedMimes = EXTENSION_MIME_ALLOWLIST[ext];
+      if (!allowedMimes || !allowedMimes.has(normalizedMime)) {
+        return NextResponse.json(
+          {
+            error: `MIME type ${normalizedMime} is not allowed for ${ext} files.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');

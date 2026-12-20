@@ -79,16 +79,22 @@ export async function POST(req: Request) {
       );
     }
 
-    if (eventPayload.event !== 'payment.captured') {
-      return NextResponse.json({
-        received: true,
-        ignored_event: eventPayload.event ?? 'unknown',
-      });
-    }
-
+    const eventName = eventPayload.event ?? 'unknown';
     const paymentEntity = eventPayload.payload?.payment?.entity;
     const razorpayOrderId = paymentEntity?.order_id;
     const razorpayPaymentId = paymentEntity?.id;
+
+    if (
+      eventName !== 'payment.captured' &&
+      eventName !== 'payment.failed' &&
+      eventName !== 'refund.created' &&
+      eventName !== 'refund.processed'
+    ) {
+      return NextResponse.json({
+        received: true,
+        ignored_event: eventName,
+      });
+    }
 
     if (!razorpayOrderId || !razorpayPaymentId) {
       return NextResponse.json(
@@ -101,7 +107,7 @@ export async function POST(req: Request) {
 
     const { data: existingOrder, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, payment_status, razorpay_payment_id')
+      .select('id, payment_status, razorpay_payment_id, total_amount')
       .eq('razorpay_order_id', razorpayOrderId)
       .maybeSingle();
 
@@ -118,6 +124,82 @@ export async function POST(req: Request) {
         idempotent: false,
         status: 'order_not_found',
       });
+    }
+
+    if (eventName === 'payment.failed') {
+      if (existingOrder.payment_status === 'paid') {
+        return NextResponse.json({
+          received: true,
+          ignored: true,
+          order_id: existingOrder.id,
+          payment_status: 'paid',
+        });
+      }
+
+      const { error: failError } = await supabaseAdmin
+        .from('orders')
+        .update({
+          payment_status: 'failed',
+          razorpay_payment_id: razorpayPaymentId,
+        })
+        .eq('id', existingOrder.id)
+        .neq('payment_status', 'paid');
+
+      if (failError) {
+        return NextResponse.json({ error: failError.message }, { status: 500 });
+      }
+
+      return NextResponse.json({
+        received: true,
+        updated: true,
+        order_id: existingOrder.id,
+        payment_status: 'failed',
+      });
+    }
+
+    if (eventName === 'refund.created' || eventName === 'refund.processed') {
+      const { error: refundError } = await supabaseAdmin
+        .from('orders')
+        .update({ payment_status: 'refunded' })
+        .eq('id', existingOrder.id);
+
+      if (refundError) {
+        // Gracefully acknowledge if DB CHECK constraint does not yet include 'refunded'
+        return NextResponse.json({
+          received: true,
+          updated: false,
+          event: eventName,
+          order_id: existingOrder.id,
+          note: refundError.message,
+        });
+      }
+
+      return NextResponse.json({
+        received: true,
+        updated: true,
+        event: eventName,
+        order_id: existingOrder.id,
+        payment_status: 'refunded',
+      });
+    }
+
+    // payment.captured: verify paid amount matches stored order total
+    const expectedAmountPaise = Math.max(
+      100,
+      Math.round(Number(existingOrder.total_amount) * 100)
+    );
+    if (
+      typeof paymentEntity?.amount !== 'number' ||
+      paymentEntity.amount !== expectedAmountPaise
+    ) {
+      return NextResponse.json(
+        {
+          error: 'Payment amount mismatch between webhook payload and order total.',
+          expected_amount_paise: expectedAmountPaise,
+          received_amount_paise: paymentEntity?.amount ?? null,
+        },
+        { status: 400 }
+      );
     }
 
     if (existingOrder.payment_status === 'paid') {

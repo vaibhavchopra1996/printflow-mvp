@@ -109,7 +109,7 @@ export default function StudioMobileDock({
   onAdjustImage,
   onDone,
 }: StudioMobileDockProps) {
-  if (!hasSelection) {
+  if (!hasSelection || leftTab !== null) {
     return (
       <nav
         aria-label="Mobile Studio Dock"

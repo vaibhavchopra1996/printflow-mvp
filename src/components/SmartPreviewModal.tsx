@@ -27,6 +27,7 @@ interface SmartPreviewModalProps {
   productName: string;
   category: string;
   previewUrl: string | null;
+  rawArtworkUrl?: string | null;
   exportedPages?: MockupPageSlide[];
   shapeMask?: string | null;
   preflight: PreflightReport;
@@ -40,6 +41,7 @@ export default function SmartPreviewModal({
   productName,
   category,
   previewUrl,
+  rawArtworkUrl = null,
   exportedPages = [],
   shapeMask = null,
   preflight,
@@ -49,6 +51,12 @@ export default function SmartPreviewModal({
   const [viewTab, setViewTab] = useState<'mockup' | 'flat'>('mockup');
 
   if (!open) return null;
+
+  const flatProofUrl =
+    rawArtworkUrl ||
+    exportedPages.find((p) => Boolean(p.rawArtworkUrl))?.rawArtworkUrl ||
+    exportedPages.find((p) => p.url && !p.url.includes('-reference-proof-'))?.url ||
+    previewUrl;
 
   const hasBlockersOrWarnings =
     preflight.emptyRequiredFields.length > 0 ||
@@ -119,7 +127,7 @@ export default function SmartPreviewModal({
         </div>
 
         {/* Proof Preview Frame */}
-        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-3">
+        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 p-3">
           {viewTab === 'mockup' ? (
             <ProductMockupFrame
               category={category}
@@ -136,12 +144,12 @@ export default function SmartPreviewModal({
               size="lg"
             />
           ) : (
-            <div className="flex min-h-[260px] items-center justify-center p-4">
-              {previewUrl && (
+            <div className="flex min-h-[260px] items-center justify-center p-2">
+              {flatProofUrl && (
                 <img
-                  src={previewUrl}
-                  alt={`${productName} Flat Proof`}
-                  className="max-h-[340px] rounded border border-slate-200 bg-white object-contain shadow-sm"
+                  src={flatProofUrl}
+                  alt={`${productName} Flat Clean Proof`}
+                  className="max-h-[360px] w-auto max-w-full rounded-lg object-contain"
                 />
               )}
             </div>

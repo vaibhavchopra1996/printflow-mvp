@@ -1014,6 +1014,11 @@ export default function StudioWorkspace({
           productName={product.name}
           category={product.category}
           previewUrl={confirmedDesign.previewThumbnailUrl}
+          rawArtworkUrl={
+            confirmedDesign.rawArtworkUrl ??
+            confirmedDesign.exportedPages?.[0]?.rawArtworkUrl ??
+            confirmedDesign.designFileUrl
+          }
           exportedPages={confirmedDesign.exportedPages}
           shapeMask={confirmedDesign.shapeMask}
           initialApproved={preflightApproved}

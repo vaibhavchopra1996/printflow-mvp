@@ -143,11 +143,7 @@ export default function Navbar() {
   }
 
   const cartCount = hasHydrated ? items.length : 0;
-  const isAdmin = Boolean(
-    user &&
-      (user.role === 'admin' ||
-        user.email?.toLowerCase() === 'vkcvkc8@gmail.com')
-  );
+  const isAdmin = Boolean(user && user.role === 'admin');
 
   if (pathname?.startsWith('/studio/')) {
     return null;

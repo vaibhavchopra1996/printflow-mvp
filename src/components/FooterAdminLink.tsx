@@ -4,8 +4,6 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 
-const ADMIN_EMAIL = 'vkcvkc8@gmail.com';
-
 export default function FooterAdminLink() {
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -21,11 +19,6 @@ export default function FooterAdminLink() {
       if (!mounted) return;
       if (!user) {
         setIsAdmin(false);
-        return;
-      }
-
-      if (user.email?.toLowerCase() === ADMIN_EMAIL) {
-        setIsAdmin(true);
         return;
       }
 

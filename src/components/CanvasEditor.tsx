@@ -4297,11 +4297,13 @@ export default function CanvasEditor({
               {outerDimLabel}
             </div>
 
-            {/* Always-Visible Pinned Zoom Pill (Preserved 2134660, centered) */}
+            {/* Always-Visible Pinned Zoom Pill (Preserved 2134660, centered; hidden on mobile when a drawer is open) */}
             <div
               role="group"
               aria-label="Zoom Navigation Controls"
-              className="absolute bottom-3 left-1/2 z-40 inline-flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-nowrap items-center gap-1 whitespace-nowrap rounded-full border border-zinc-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm"
+              className={`absolute bottom-3 left-1/2 z-40 max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-nowrap items-center gap-1 whitespace-nowrap rounded-full border border-zinc-300 bg-white/95 px-2 py-1 shadow-md backdrop-blur-sm ${
+                leftTab !== null ? 'hidden lg:inline-flex' : 'inline-flex'
+              }`}
             >
               <button
                 type="button"

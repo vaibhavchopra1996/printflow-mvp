@@ -106,6 +106,13 @@ export async function POST(request: Request) {
       data: { user },
     } = await supabaseSession.auth.getUser();
 
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Authentication required to verify payment.' },
+        { status: 401 }
+      );
+    }
+
     const productIds = Array.from(new Set(items.map((item) => item.product_id)));
     const { data: productsData, error: productsError } = await supabaseAdmin
       .from('products')
@@ -179,6 +186,44 @@ export async function POST(request: Request) {
     }
 
     const totalAmount = roundCurrency(totalSubtotal + totalGst);
+    const expectedAmountPaise = Math.max(100, Math.round(totalAmount * 100));
+
+    const { data: pendingOrder, error: pendingFetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, user_id, total_amount, payment_status')
+      .eq('razorpay_order_id', razorpay_order_id)
+      .maybeSingle();
+
+    if (pendingFetchError) {
+      return NextResponse.json(
+        { error: pendingFetchError.message || 'Failed to look up order.' },
+        { status: 500 }
+      );
+    }
+
+    if (pendingOrder) {
+      if (pendingOrder.user_id && pendingOrder.user_id !== user.id) {
+        return NextResponse.json(
+          { error: 'Forbidden: order belongs to another account.' },
+          { status: 403 }
+        );
+      }
+
+      const pendingAmountPaise = Math.max(
+        100,
+        Math.round(Number(pendingOrder.total_amount) * 100)
+      );
+      if (pendingAmountPaise !== expectedAmountPaise) {
+        return NextResponse.json(
+          {
+            error:
+              'Payment amount mismatch: verified cart total does not match the created Razorpay order.',
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const orderNumber = `PF-${Date.now().toString(36).toUpperCase()}-${crypto
       .randomBytes(2)
       .toString('hex')
@@ -194,35 +239,55 @@ export async function POST(request: Request) {
         }
       : null;
 
-    const { data: insertedOrder, error: insertError } = await supabaseAdmin
-      .from('orders')
-      .insert({
-        order_number: orderNumber,
-        user_id: user?.id ?? null,
-        customer_name: shipping_address.full_name,
-        customer_phone: shipping_address.phone,
-        shipping_address,
-        items: verifiedItems,
-        canvas_json: canvasSnapshot,
-        subtotal: totalSubtotal,
-        gst_amount: totalGst,
-        total_amount: totalAmount,
-        razorpay_order_id,
-        razorpay_payment_id,
-        payment_status: 'paid',
-        order_status: 'received',
-      })
-      .select('*')
-      .single();
+    const { data: savedOrder, error: saveError } = pendingOrder
+      ? await supabaseAdmin
+          .from('orders')
+          .update({
+            user_id: user.id,
+            customer_name: shipping_address.full_name,
+            customer_phone: shipping_address.phone,
+            shipping_address,
+            items: verifiedItems,
+            canvas_json: canvasSnapshot,
+            subtotal: totalSubtotal,
+            gst_amount: totalGst,
+            total_amount: totalAmount,
+            razorpay_payment_id,
+            payment_status: 'paid',
+            order_status: 'received',
+          })
+          .eq('id', pendingOrder.id)
+          .select('*')
+          .single()
+      : await supabaseAdmin
+          .from('orders')
+          .insert({
+            order_number: orderNumber,
+            user_id: user.id,
+            customer_name: shipping_address.full_name,
+            customer_phone: shipping_address.phone,
+            shipping_address,
+            items: verifiedItems,
+            canvas_json: canvasSnapshot,
+            subtotal: totalSubtotal,
+            gst_amount: totalGst,
+            total_amount: totalAmount,
+            razorpay_order_id,
+            razorpay_payment_id,
+            payment_status: 'paid',
+            order_status: 'received',
+          })
+          .select('*')
+          .single();
 
-    if (insertError || !insertedOrder) {
+    if (saveError || !savedOrder) {
       return NextResponse.json(
-        { error: insertError?.message || 'Failed to save confirmed order.' },
+        { error: saveError?.message || 'Failed to save confirmed order.' },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({ order: insertedOrder }, { status: 201 });
+    return NextResponse.json({ order: savedOrder }, { status: pendingOrder ? 200 : 201 });
   } catch (err) {
     return NextResponse.json(
       {
