@@ -148,12 +148,12 @@ export default function SmartPreviewModal({
               size="lg"
             />
           ) : (
-            <div className="flex min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl bg-white">
+            <div className="flex min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 sm:p-4">
               {flatProofUrl && (
                 <img
                   src={flatProofUrl}
                   alt={`${productName} Flat Clean Proof`}
-                  className="block max-h-[380px] w-full object-contain"
+                  className="block max-h-[380px] w-auto max-w-full rounded-lg bg-white object-contain shadow-sm ring-1 ring-slate-200/80"
                 />
               )}
             </div>
