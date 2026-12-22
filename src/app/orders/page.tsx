@@ -29,6 +29,62 @@ const ORDER_STEPS: {
   { key: 'delivered', label: 'Delivered', icon: CheckCircle2 },
 ];
 
+const PAYMENT_BADGE_STYLES: Record<string, string> = {
+  paid: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  pending: 'bg-amber-100 text-amber-800 border-amber-200',
+  failed: 'bg-red-100 text-red-800 border-red-200',
+  refunded: 'bg-slate-200 text-slate-700 border-slate-300',
+};
+
+function isImageUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const clean = url.split('?')[0].toLowerCase();
+  return (
+    clean.endsWith('.png') ||
+    clean.endsWith('.jpg') ||
+    clean.endsWith('.jpeg') ||
+    clean.endsWith('.webp') ||
+    url.startsWith('data:image/')
+  );
+}
+
+function OrderItemThumb({
+  previewUrl,
+  fallbackUrl,
+  alt,
+}: {
+  previewUrl?: string | null;
+  fallbackUrl?: string | null;
+  alt: string;
+}) {
+  const candidates = Array.from(
+    new Set(
+      [previewUrl, isImageUrl(fallbackUrl) ? fallbackUrl : null].filter(
+        (u): u is string => Boolean(u)
+      )
+    )
+  );
+  const [idx, setIdx] = useState(0);
+  const currentUrl = candidates[idx];
+
+  if (!currentUrl) {
+    return (
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-amber-700">
+        <FileCode2 className="h-6 w-6" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={currentUrl}
+      alt={alt}
+      onError={() => setIdx((prev) => prev + 1)}
+      className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"
+    />
+  );
+}
+
 export default function OrdersPage() {
   const router = useRouter();
   const addItem = useCartStore((state) => state.addItem);
@@ -246,8 +302,18 @@ export default function OrdersPage() {
                       <div className="text-xs font-semibold uppercase text-slate-500">
                         Total (Incl. GST)
                       </div>
-                      <div className="text-sm font-extrabold text-slate-900">
-                        {formatINR(Number(order.total_amount))}
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {formatINR(Number(order.total_amount))}
+                        </span>
+                        <span
+                          className={`inline-flex rounded border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                            PAYMENT_BADGE_STYLES[order.payment_status] ??
+                            PAYMENT_BADGE_STYLES.pending
+                          }`}
+                        >
+                          {order.payment_status}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -306,17 +372,15 @@ export default function OrdersPage() {
                         className="flex flex-wrap items-center justify-between gap-4 py-4 text-sm"
                       >
                         <div className="flex items-center gap-3">
-                          {item.preview_thumbnail_url ? (
-                            <img
-                              src={item.preview_thumbnail_url}
-                              alt={item.design_file_name}
-                              className="h-12 w-12 rounded-lg border border-slate-200 object-contain"
-                            />
-                          ) : (
-                            <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-amber-700">
-                              <FileCode2 className="h-6 w-6" />
-                            </div>
-                          )}
+                          <OrderItemThumb
+                            previewUrl={item.preview_thumbnail_url}
+                            fallbackUrl={
+                              item.reference_proof_url ??
+                              item.print_file_url ??
+                              item.design_file_url
+                            }
+                            alt={item.design_file_name}
+                          />
                           <div>
                             <div className="font-bold text-slate-900">
                               {item.product_name}

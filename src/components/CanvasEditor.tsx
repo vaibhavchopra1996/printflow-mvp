@@ -164,6 +164,7 @@ interface CanvasEditorProps {
   onEnvelopeSideChange?: (side: EnvelopeSide) => void;
   onCarryBagBackChange?: (enabled: boolean) => void;
   onSwitchToUploadTab?: () => void;
+  onExportingChange?: (exporting: boolean) => void;
   initialTemplate?: DesignTemplate | null;
   initialColorwayId?: string | null;
   initialShape?: string | null;
@@ -368,6 +369,7 @@ export default function CanvasEditor({
   onEnvelopeSideChange,
   onCarryBagBackChange,
   onSwitchToUploadTab,
+  onExportingChange,
   initialTemplate = null,
   initialColorwayId = null,
   initialShape = null,
@@ -472,6 +474,7 @@ export default function CanvasEditor({
   const [objectCount, setObjectCount] = useState(0);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const isExportingRef = useRef(false);
   const [exportProgressText, setExportProgressText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedUrl, setConfirmedUrl] = useState<string | null>(null);
@@ -3243,6 +3246,7 @@ export default function CanvasEditor({
   }
 
   async function handleConfirmDesign() {
+    if (isExportingRef.current) return;
     const canvas = fabricRef.current;
     const shapeOverlay = shapeOverlayRef.current;
     if (!canvas) return;
@@ -3259,7 +3263,9 @@ export default function CanvasEditor({
     }
 
     setErrorMsg(null);
+    isExportingRef.current = true;
     setIsExporting(true);
+    onExportingChange?.(true);
 
     // Save current active page before multi-page export
     const originalActiveId = activePageIdRef.current;
@@ -3788,7 +3794,9 @@ export default function CanvasEditor({
       }
       keepBleedGuideOnTop(canvas);
       canvas.renderAll();
+      isExportingRef.current = false;
       setIsExporting(false);
+      onExportingChange?.(false);
       setExportProgressText(null);
     }
   }
@@ -4262,6 +4270,171 @@ export default function CanvasEditor({
                     </label>
                   )}
 
+                  {isMonoCarton && (
+                    <div className="space-y-2 border-t border-zinc-100 pt-3 text-xs">
+                      <div className="font-bold text-zinc-700">Mono Carton Mode</div>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={monoCartonMode === 'mode-a'}
+                          onClick={() => setMonoCartonMode('mode-a')}
+                          className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left font-semibold transition ${
+                            monoCartonMode === 'mode-a'
+                              ? 'border-blue-600 bg-blue-50 text-blue-700'
+                              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                          }`}
+                        >
+                          Mode A: Box Surface Imprint
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={monoCartonMode === 'mode-b'}
+                          onClick={() => setMonoCartonMode('mode-b')}
+                          className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-left font-semibold transition ${
+                            monoCartonMode === 'mode-b'
+                              ? 'border-red-600 bg-red-50 text-red-700'
+                              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                          }`}
+                        >
+                          Mode B: 6-Panel Unfolded Die-Line
+                        </button>
+                      </div>
+                      {monoCartonMode === 'mode-b' && onSwitchToUploadTab && (
+                        <button
+                          type="button"
+                          onClick={onSwitchToUploadTab}
+                          className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100"
+                        >
+                          <UploadCloud className="h-3.5 w-3.5 text-blue-600" />
+                          <span>Upload .PDF / .CDR Die-Line</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {isButterPaper && (
+                    <div className="space-y-2.5 border-t border-zinc-100 pt-3 text-xs">
+                      <div className="flex items-center gap-1.5 font-bold text-indigo-900">
+                        <Grid3X3 className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>Repeat / Tile Pattern</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {(
+                          [
+                            { id: 'single', label: 'Single Center', defaultRot: 0 },
+                            { id: 'grid', label: 'Straight Grid Repeat', defaultRot: 0 },
+                            {
+                              id: 'diagonal',
+                              label: 'Diagonal Step-and-Repeat',
+                              defaultRot: -25,
+                            },
+                          ] as const
+                        ).map((presetBtn) => (
+                          <button
+                            key={presetBtn.id}
+                            type="button"
+                            aria-pressed={tileMode === presetBtn.id}
+                            onClick={() => {
+                              const nextRot =
+                                presetBtn.id === 'diagonal' && tileRotationDeg === 0
+                                  ? presetBtn.defaultRot
+                                  : presetBtn.id === 'grid' && tileMode === 'diagonal'
+                                  ? 0
+                                  : tileRotationDeg;
+                              setTileMode(presetBtn.id);
+                              setTileRotationDeg(nextRot);
+                              applyButterPaperTilePattern(
+                                presetBtn.id,
+                                tileScalePct,
+                                tileSpacingPx,
+                                nextRot
+                              );
+                            }}
+                            className={`min-h-[38px] rounded-lg border px-2.5 py-1.5 text-left font-bold transition ${
+                              tileMode === presetBtn.id
+                                ? 'border-indigo-600 bg-indigo-600 text-white'
+                                : 'border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50'
+                            }`}
+                          >
+                            {presetBtn.label}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="block rounded-lg border border-indigo-100 bg-indigo-50/40 px-2.5 py-2">
+                        <div className="flex justify-between font-semibold text-zinc-700">
+                          <span>Logo Scale</span>
+                          <span className="tabular-nums text-indigo-700">{tileScalePct}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={20}
+                          max={150}
+                          step={5}
+                          value={tileScalePct}
+                          onChange={(e) => {
+                            const next = parseInt(e.target.value, 10);
+                            setTileScalePct(next);
+                            applyButterPaperTilePattern(
+                              tileMode,
+                              next,
+                              tileSpacingPx,
+                              tileRotationDeg
+                            );
+                          }}
+                          className="mt-1 w-full accent-indigo-600"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-indigo-100 bg-indigo-50/40 px-2.5 py-2">
+                        <div className="flex justify-between font-semibold text-zinc-700">
+                          <span>Tile Spacing</span>
+                          <span className="tabular-nums text-indigo-700">{tileSpacingPx} px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={160}
+                          step={5}
+                          value={tileSpacingPx}
+                          onChange={(e) => {
+                            const next = parseInt(e.target.value, 10);
+                            setTileSpacingPx(next);
+                            applyButterPaperTilePattern(
+                              tileMode,
+                              tileScalePct,
+                              next,
+                              tileRotationDeg
+                            );
+                          }}
+                          className="mt-1 w-full accent-indigo-600"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-indigo-100 bg-indigo-50/40 px-2.5 py-2">
+                        <div className="flex justify-between font-semibold text-zinc-700">
+                          <span>Rotation Angle</span>
+                          <span className="tabular-nums text-indigo-700">{tileRotationDeg}&deg;</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-45}
+                          max={45}
+                          step={1}
+                          value={tileRotationDeg}
+                          onChange={(e) => {
+                            const next = parseInt(e.target.value, 10);
+                            setTileRotationDeg(next);
+                            applyButterPaperTilePattern(
+                              tileMode,
+                              tileScalePct,
+                              tileSpacingPx,
+                              next
+                            );
+                          }}
+                          className="mt-1 w-full accent-indigo-600"
+                        />
+                      </label>
+                    </div>
+                  )}
+
                   {isBrochure && (
                     <div className="space-y-2 border-t border-zinc-100 pt-3 text-xs">
                       <div className="font-bold text-zinc-700">Brochure Fold</div>
@@ -4616,6 +4789,19 @@ export default function CanvasEditor({
               className="absolute inset-x-4 top-14 z-40 mx-auto max-w-lg rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 shadow-lg"
             >
               {errorMsg}
+            </div>
+          )}
+
+          {isExporting && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-white/80 backdrop-blur-xs"
+            >
+              <Loader2 className="h-8 w-8 animate-spin text-blue-700" />
+              <div className="rounded-full border border-blue-200 bg-white px-4 py-1.5 text-xs font-bold text-slate-900 shadow-sm">
+                {exportProgressText ?? 'Exporting 3x PNG & Preparing Proof...'}
+              </div>
             </div>
           )}
         </div>

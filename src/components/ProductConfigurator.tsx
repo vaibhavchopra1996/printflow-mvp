@@ -783,7 +783,8 @@ export default function ProductConfigurator({
             {selectedVariant?.finish ?? 'Default'})
           </span>
           <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-slate-900">
-            +{formatINR(pricing.variantModifier)}
+            {pricing.variantModifier >= 0 ? '+' : ''}
+            {formatINR(pricing.variantModifier)}
           </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-3 text-sm text-slate-600">

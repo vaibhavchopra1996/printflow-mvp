@@ -6,6 +6,17 @@ import type { Order, ProductWithVariants } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
+const ADMIN_QUERY_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(promise: PromiseLike<T>): Promise<T | null> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), ADMIN_QUERY_TIMEOUT_MS);
+    }),
+  ]);
+}
+
 export default async function AdminPage() {
   const supabase = createClient();
 
@@ -70,21 +81,29 @@ export default async function AdminPage() {
     );
   }
 
-  const [{ data: ordersData }, { data: productsData }] = await Promise.all([
-    supabase
-      .from('orders')
-      .select('*')
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('products')
-      .select('*, product_variants(*)')
-      .order('created_at', { ascending: false }),
+  const [ordersRes, productsRes] = await Promise.all([
+    withTimeout(
+      supabase
+        .from('orders')
+        .select(
+          'id, order_number, user_id, customer_name, customer_phone, shipping_address, items, subtotal, gst_amount, total_amount, razorpay_order_id, razorpay_payment_id, payment_status, order_status, created_at'
+        )
+        .order('created_at', { ascending: false })
+        .limit(100)
+    ),
+    withTimeout(
+      supabase
+        .from('products')
+        .select('*, product_variants(*)')
+        .order('created_at', { ascending: false })
+        .limit(100)
+    ),
   ]);
 
   return (
     <AdminDashboard
-      initialOrders={(ordersData ?? []) as unknown as Order[]}
-      initialProducts={(productsData ?? []) as unknown as ProductWithVariants[]}
+      initialOrders={(ordersRes?.data ?? []) as unknown as Order[]}
+      initialProducts={(productsRes?.data ?? []) as unknown as ProductWithVariants[]}
       adminEmail={user.email ?? 'admin'}
     />
   );

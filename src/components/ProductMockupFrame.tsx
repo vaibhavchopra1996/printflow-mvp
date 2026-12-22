@@ -311,6 +311,36 @@ export default function ProductMockupFrame({
         />
       </div>
     );
+  } else if (category === 'Catalogue') {
+    frameContent = (
+      <div
+        className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-slate-100 via-slate-200/80 to-slate-300/70 ${
+          isSm ? 'p-2' : 'min-h-[260px] p-6'
+        }`}
+      >
+        <div
+          className="relative flex overflow-hidden rounded-r-lg rounded-l-sm border border-slate-300 bg-white shadow-[12px_18px_30px_-10px_rgba(15,23,42,0.45)]"
+          style={{
+            maxWidth: isSm ? '84%' : '280px',
+            transform: isSm
+              ? 'perspective(550px) rotateY(-10deg) rotateX(4deg)'
+              : 'perspective(900px) rotateY(-14deg) rotateX(4deg)',
+          }}
+        >
+          {/* Spine shadow & saddle-stitch edge */}
+          <div className="w-2.5 shrink-0 bg-gradient-to-r from-slate-900/35 via-slate-700/15 to-transparent" />
+          <div className="relative overflow-hidden bg-white">
+            <img
+              src={displayUrl}
+              alt={alt}
+              className={isSm ? smImgClass : lgImgClass}
+            />
+          </div>
+          {/* Stacked inner page edges */}
+          <div className="w-1.5 shrink-0 border-l border-slate-200 bg-[repeating-linear-gradient(to_right,#f8fafc_0,#f8fafc_1px,#cbd5e1_2px)]" />
+        </div>
+      </div>
+    );
   } else if (category === 'Sunboard 3mm and 5mm') {
     frameContent = (
       <div

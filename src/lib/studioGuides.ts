@@ -509,6 +509,33 @@ export function buildMarginAndStructuralOverlays(params: {
     );
   }
 
+  // Tent Card: Horizontal center crease/fold dashed guide (auto-hidden on export)
+  if (category === 'Tent Card') {
+    const foldY = Math.round(trimBoxPx.top + trimBoxPx.height / 2);
+    overlays.push(
+      tagOverlay(
+        new Line([0, foldY, canvasWidthPx, foldY], {
+          stroke: '#EF4444',
+          strokeWidth: 2,
+          strokeDashArray: [8, 6],
+        })
+      ),
+      tagOverlay(
+        new FabricText('HORIZONTAL CREASE / FOLD LINE', {
+          left: trimBoxPx.left + trimBoxPx.width / 2,
+          top: foldY - 12,
+          originX: 'center',
+          originY: 'center',
+          fontFamily: 'Inter',
+          fontSize: 10,
+          fontWeight: 'bold',
+          fill: '#DC2626',
+          backgroundColor: 'rgba(254, 242, 242, 0.92)',
+        })
+      )
+    );
+  }
+
   return overlays;
 }
 

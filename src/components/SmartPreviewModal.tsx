@@ -49,6 +49,7 @@ export default function SmartPreviewModal({
 }: SmartPreviewModalProps) {
   const [checked, setChecked] = useState(initialApproved);
   const [viewTab, setViewTab] = useState<'mockup' | 'flat'>('mockup');
+  const [flatImgFailed, setFlatImgFailed] = useState(false);
 
   if (!open) return null;
 
@@ -149,12 +150,23 @@ export default function SmartPreviewModal({
             />
           ) : (
             <div className="flex min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 sm:p-4">
-              {flatProofUrl && (
+              {flatProofUrl && !flatImgFailed ? (
                 <img
                   src={flatProofUrl}
                   alt={`${productName} Flat Clean Proof`}
+                  onError={() => setFlatImgFailed(true)}
                   className="block max-h-[380px] w-auto max-w-full rounded-lg bg-white object-contain shadow-sm ring-1 ring-slate-200/80"
                 />
+              ) : previewUrl && flatImgFailed && flatProofUrl !== previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt={`${productName} Proof`}
+                  className="block max-h-[380px] w-auto max-w-full rounded-lg bg-white object-contain shadow-sm ring-1 ring-slate-200/80"
+                />
+              ) : (
+                <div className="px-4 py-8 text-center text-xs font-medium text-slate-500">
+                  Preview image is still loading or unavailable. Close and click Next again to regenerate.
+                </div>
               )}
             </div>
           )}

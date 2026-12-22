@@ -161,6 +161,7 @@ export default function StudioWorkspace({
   const [summaryDrawerOpen, setSummaryDrawerOpen] = useState(false);
   const [preflightApproved, setPreflightApproved] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [isStudioExporting, setIsStudioExporting] = useState(false);
   const [workId] = useState<string>(() => {
     if (reEditDraft?.cart_item_id) return reEditDraft.cart_item_id;
     return `${product.slug}-${Math.random().toString(36).slice(2, 10)}`;
@@ -328,7 +329,22 @@ export default function StudioWorkspace({
                   type="button"
                   disabled={incompatibleBrochure}
                   aria-pressed={isSelected}
-                  onClick={() => setSelectedVariantId(variant.id)}
+                  onClick={() => {
+                    setSelectedVariantId(variant.id);
+                    if (product.category === 'Brochure') {
+                      const lower = varText.toLowerCase();
+                      if (
+                        lower.includes('bi-fold') ||
+                        lower.includes('bifold') ||
+                        lower.includes('tri-fold') ||
+                        lower.includes('trifold') ||
+                        lower.includes('z-fold') ||
+                        lower.includes('zfold')
+                      ) {
+                        setBrochureFold(inferBrochureFoldFromText(varText));
+                      }
+                    }
+                  }}
                   className={`flex min-h-[44px] w-full flex-col rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${
                     incompatibleBrochure
                       ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 opacity-50'
@@ -344,6 +360,8 @@ export default function StudioWorkspace({
                         ? 'Incompatible'
                         : Number(variant.price_modifier) > 0
                         ? `+${formatINR(Number(variant.price_modifier))}`
+                        : Number(variant.price_modifier) < 0
+                        ? formatINR(Number(variant.price_modifier))
                         : 'Base'}
                     </span>
                   </div>
@@ -543,11 +561,21 @@ export default function StudioWorkspace({
 
           <button
             type="button"
+            disabled={isStudioExporting}
             onClick={handleNextAction}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 sm:min-h-[38px] sm:gap-1.5 sm:px-4"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px] sm:gap-1.5 sm:px-4"
           >
-            <span>Next</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            {isStudioExporting ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                <span>Exporting...</span>
+              </>
+            ) : (
+              <>
+                <span>Next</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </>
+            )}
           </button>
         </div>
       </header>
@@ -612,6 +640,7 @@ export default function StudioWorkspace({
               }
             }}
             onSwitchToUploadTab={() => setActiveTab('upload')}
+            onExportingChange={setIsStudioExporting}
             templatePngUrl={product.template_png_url ?? null}
             initialCanvasJson={activeReEditCanvasJson}
             onDesignConfirmed={(result) => {
@@ -785,7 +814,27 @@ export default function StudioWorkspace({
                   <select
                     id="drawer-variant-select"
                     value={selectedVariant?.id ?? ''}
-                    onChange={(e) => setSelectedVariantId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedVariantId(nextId);
+                      if (product.category === 'Brochure') {
+                        const matched = availableVariants.find((v) => v.id === nextId);
+                        if (matched) {
+                          const varText = `${matched.dimensions ?? ''} ${matched.paper_gsm} ${matched.finish}`;
+                          const lower = varText.toLowerCase();
+                          if (
+                            lower.includes('bi-fold') ||
+                            lower.includes('bifold') ||
+                            lower.includes('tri-fold') ||
+                            lower.includes('trifold') ||
+                            lower.includes('z-fold') ||
+                            lower.includes('zfold')
+                          ) {
+                            setBrochureFold(inferBrochureFoldFromText(varText));
+                          }
+                        }
+                      }
+                    }}
                     className="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 focus-visible:border-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     {availableVariants.map((variant) => {
@@ -804,6 +853,8 @@ export default function StudioWorkspace({
                             ? 'Incompatible'
                             : Number(variant.price_modifier) > 0
                             ? `+${formatINR(Number(variant.price_modifier))}`
+                            : Number(variant.price_modifier) < 0
+                            ? formatINR(Number(variant.price_modifier))
                             : 'Base'}
                           )
                         </option>

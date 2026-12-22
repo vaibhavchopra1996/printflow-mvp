@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -18,6 +18,72 @@ import {
 import ProductMockupFrame from '@/components/ProductMockupFrame';
 import { formatINR, roundCurrency } from '@/lib/pricing';
 import { useCartStore } from '@/store/useCartStore';
+
+const MAX_CART_QTY = 100000;
+
+function CartQtyInput({
+  quantity,
+  onCommit,
+}: {
+  quantity: number;
+  onCommit: (nextQty: number) => void;
+}) {
+  const [draft, setDraft] = useState<string>(String(quantity));
+
+  useEffect(() => {
+    setDraft(String(quantity));
+  }, [quantity]);
+
+  function handleChange(rawValue: string) {
+    // Strip minus signs and all non-digits before parsing (G3-1)
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    if (digitsOnly === '') {
+      setDraft('');
+      return;
+    }
+    const parsed = parseInt(digitsOnly, 10);
+    if (!Number.isFinite(parsed)) {
+      setDraft('');
+      return;
+    }
+    if (parsed > MAX_CART_QTY) {
+      setDraft(String(MAX_CART_QTY));
+      onCommit(MAX_CART_QTY);
+      return;
+    }
+    setDraft(digitsOnly);
+    if (parsed >= 1) {
+      onCommit(parsed);
+    }
+  }
+
+  function handleCommit() {
+    const parsed = parseInt(draft, 10);
+    const clamped = Number.isFinite(parsed)
+      ? Math.min(MAX_CART_QTY, Math.max(1, parsed))
+      : 1;
+    setDraft(String(clamped));
+    onCommit(clamped);
+  }
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      aria-label="Item quantity"
+      value={draft}
+      onChange={(e) => handleChange(e.target.value)}
+      onBlur={handleCommit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className="w-20 border-x border-slate-200 py-1 text-center text-xs font-bold tabular-nums text-slate-900 focus:outline-none"
+    />
+  );
+}
 
 export default function CartPage() {
   const router = useRouter();
@@ -202,22 +268,33 @@ export default function CartPage() {
                               {exportedPages.length} pages/sides
                             </span>
                           )}
-                          {item.design_source === 'studio' && (
+                          {item.design_source === 'studio' && item.product_slug && (
                             <button
                               type="button"
                               onClick={() => {
-                                setReEditDraft({
-                                  product_slug: item.product_slug,
-                                  variant_id: item.variant_id,
-                                  quantity: item.quantity,
-                                  canvas_json: item.canvas_json ?? null,
-                                  cart_item_id: item.id,
-                                });
-                                router.push(
-                                  `/studio/${item.product_slug}?variantId=${encodeURIComponent(
-                                    item.variant_id
-                                  )}&qty=${item.quantity}&reEdit=1`
-                                );
+                                try {
+                                  setReEditDraft({
+                                    product_slug: item.product_slug,
+                                    variant_id: item.variant_id,
+                                    quantity: Math.min(
+                                      MAX_CART_QTY,
+                                      Math.max(1, item.quantity)
+                                    ),
+                                    canvas_json: item.canvas_json ?? null,
+                                    cart_item_id: item.id,
+                                  });
+                                } catch {
+                                  // Guard against localStorage quota exceeded on large multi-page canvas JSON
+                                }
+                                const targetUrl = `/studio/${encodeURIComponent(
+                                  item.product_slug
+                                )}?variantId=${encodeURIComponent(
+                                  item.variant_id
+                                )}&qty=${Math.min(
+                                  MAX_CART_QTY,
+                                  Math.max(1, item.quantity)
+                                )}&reEdit=1`;
+                                router.push(targetUrl);
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
                             >
@@ -254,23 +331,19 @@ export default function CartPage() {
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <input
-                            type="number"
-                            min={1}
-                            value={item.quantity}
-                            onChange={(e) => {
-                              const val = parseInt(e.target.value, 10);
-                              updateQuantity(
-                                item.id,
-                                Number.isFinite(val) && val > 0 ? val : 1
-                              );
-                            }}
-                            className="w-16 border-x border-slate-200 py-1 text-center text-xs font-bold text-slate-900 focus:outline-none"
+                          <CartQtyInput
+                            quantity={item.quantity}
+                            onCommit={(nextQty) =>
+                              updateQuantity(item.id, nextQty)
+                            }
                           />
                           <button
                             type="button"
                             onClick={() =>
-                              updateQuantity(item.id, item.quantity + 10)
+                              updateQuantity(
+                                item.id,
+                                Math.min(MAX_CART_QTY, item.quantity + 10)
+                              )
                             }
                             className="p-1.5 text-slate-600 hover:bg-slate-100"
                             aria-label="Increase quantity"
