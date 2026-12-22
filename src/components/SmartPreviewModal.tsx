@@ -127,7 +127,11 @@ export default function SmartPreviewModal({
         </div>
 
         {/* Proof Preview Frame */}
-        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 p-3">
+        <div
+          className={`mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 ${
+            viewTab === 'flat' ? 'p-2 sm:p-3' : 'p-2'
+          }`}
+        >
           {viewTab === 'mockup' ? (
             <ProductMockupFrame
               category={category}
@@ -144,12 +148,12 @@ export default function SmartPreviewModal({
               size="lg"
             />
           ) : (
-            <div className="flex min-h-[260px] items-center justify-center p-2">
+            <div className="flex min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl bg-white">
               {flatProofUrl && (
                 <img
                   src={flatProofUrl}
                   alt={`${productName} Flat Clean Proof`}
-                  className="max-h-[360px] w-auto max-w-full rounded-lg object-contain"
+                  className="block max-h-[380px] w-full object-contain"
                 />
               )}
             </div>

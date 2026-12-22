@@ -70,7 +70,7 @@ export default function ProductMockupFrame({
     frameContent = (
       <div
         className={`relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/80 ${
-          isSm ? 'p-2' : 'min-h-[260px] border border-slate-200/80 p-4 sm:p-6'
+          isSm ? 'p-1.5' : 'min-h-[260px] p-3 sm:p-4'
         }`}
       >
         <img
@@ -79,7 +79,7 @@ export default function ProductMockupFrame({
           className={`block object-contain ${
             isSm
               ? 'max-h-full max-w-full rounded drop-shadow-sm'
-              : 'max-h-[340px] max-w-full rounded-lg bg-white p-1.5 shadow-sm'
+              : 'max-h-[360px] w-auto max-w-full rounded-lg drop-shadow-md'
           }`}
           style={shapeStyle}
         />

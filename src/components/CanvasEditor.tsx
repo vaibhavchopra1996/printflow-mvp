@@ -3286,10 +3286,80 @@ export default function CanvasEditor({
     const exportedPages: ExportedPageEntry[] = [];
     const hiddenPlaceholders: Array<{ obj: FabricObject; prevVisible: boolean }> = [];
     const originalCanvasBg = canvas.backgroundColor;
+    const originalViewportTransform = [...canvas.viewportTransform] as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+
+    const clampCropBox = (
+      box: { left: number; top: number; width: number; height: number } | null | undefined
+    ) => {
+      if (!box || box.width <= 0 || box.height <= 0) {
+        return {
+          left: 0,
+          top: 0,
+          width: canvasWidthPx,
+          height: canvasHeightPx,
+        };
+      }
+      const left = Math.max(0, Math.min(canvasWidthPx - 1, Math.floor(box.left)));
+      const top = Math.max(0, Math.min(canvasHeightPx - 1, Math.floor(box.top)));
+      const right = Math.max(
+        left + 1,
+        Math.min(canvasWidthPx, Math.ceil(box.left + box.width))
+      );
+      const bottom = Math.max(
+        top + 1,
+        Math.min(canvasHeightPx, Math.ceil(box.top + box.height))
+      );
+      return {
+        left,
+        top,
+        width: right - left,
+        height: bottom - top,
+      };
+    };
+
+    const getScaledAdminFaceRect = () => {
+      if (!hasAdminTemplatePng || !adminFaceBoundsAt100Ref.current) return null;
+      const baseFace = adminFaceBoundsAt100Ref.current;
+      const { centerX, centerY, scaleRatio } = mockupTransformRef.current;
+      const safeRatio = Math.max(0.25, scaleRatio);
+      const baseCx = baseFace.left + baseFace.width / 2;
+      const baseCy = baseFace.top + baseFace.height / 2;
+      const nextW = Math.max(20, Math.round(baseFace.width * safeRatio));
+      const nextH = Math.max(20, Math.round(baseFace.height * safeRatio));
+      const nextCx = centerX + (baseCx - canvasWidthPx / 2) * safeRatio;
+      const nextCy = centerY + (baseCy - canvasHeightPx / 2) * safeRatio;
+      return {
+        left: nextCx - nextW / 2,
+        top: nextCy - nextH / 2,
+        width: nextW,
+        height: nextH,
+      };
+    };
+
+    const unionRects = (
+      a: { left: number; top: number; width: number; height: number } | null,
+      b: { left: number; top: number; width: number; height: number } | null
+    ) => {
+      if (!a) return b;
+      if (!b) return a;
+      const left = Math.min(a.left, b.left);
+      const top = Math.min(a.top, b.top);
+      const right = Math.max(a.left + a.width, b.left + b.width);
+      const bottom = Math.max(a.top + a.height, b.top + b.height);
+      return { left, top, width: right - left, height: bottom - top };
+    };
 
     try {
       canvas.discardActiveObject();
       handleSchemaFieldHover(null);
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
 
       for (let i = 0; i < workingPages.length; i++) {
         const pageSlot = workingPages[i];
@@ -3303,6 +3373,65 @@ export default function CanvasEditor({
         }
 
         const pageBg = canvas.backgroundColor;
+
+        // Compute tight unzoomed scene-coordinate crop boxes BEFORE hiding overlays/mockups
+        let rawCrop = clampCropBox(null);
+        let mockupCrop = clampCropBox(null);
+
+        if (shouldDualExport) {
+          if (shapeOverlay && canvas.contains(shapeOverlay)) {
+            shapeOverlay.setCoords();
+          }
+          if (mockupBackdropRef.current && canvas.contains(mockupBackdropRef.current)) {
+            mockupBackdropRef.current.setCoords();
+          }
+
+          // Flat Clean Proof crop: exact printable area / imprint / bleed bounds
+          const printableBounds = getPrintableBounds(canvas);
+          rawCrop = clampCropBox(printableBounds);
+
+          // 3D / Product Mockup crop: tight bounds around visible mockup/template layer + ~3.5% padding, unioned with visible user artwork
+          let baseMockupRect: {
+            left: number;
+            top: number;
+            width: number;
+            height: number;
+          } | null = null;
+
+          if (shapeOverlay && shapeOverlay.visible !== false && canvas.contains(shapeOverlay)) {
+            baseMockupRect =
+              getScaledAdminFaceRect() ?? shapeOverlay.getBoundingRect();
+          } else if (
+            mockupBackdropRef.current &&
+            mockupBackdropRef.current.visible !== false &&
+            canvas.contains(mockupBackdropRef.current)
+          ) {
+            baseMockupRect = mockupBackdropRef.current.getBoundingRect();
+          }
+
+          if (baseMockupRect) {
+            const padX = Math.max(8, Math.round(baseMockupRect.width * 0.035));
+            const padY = Math.max(8, Math.round(baseMockupRect.height * 0.035));
+            baseMockupRect = {
+              left: baseMockupRect.left - padX,
+              top: baseMockupRect.top - padY,
+              width: baseMockupRect.width + padX * 2,
+              height: baseMockupRect.height + padY * 2,
+            };
+          }
+
+          let combinedMockupRect = baseMockupRect;
+          canvas.getObjects().forEach((obj) => {
+            if (isNonUserCanvasObject(obj)) return;
+            const tagged = obj as SchemaBoundObject;
+            if (tagged.isPlaceholder && !tagged.isEdited) return;
+            if (obj.visible === false) return;
+            obj.setCoords();
+            combinedMockupRect = unionRects(combinedMockupRect, obj.getBoundingRect());
+          });
+
+          mockupCrop = clampCropBox(combinedMockupRect ?? rawCrop);
+        }
 
         // Hide all non-printing studio overlays & unedited placeholder objects (Module 11)
         studioOverlaysRef.current.forEach((overlay) => {
@@ -3351,6 +3480,10 @@ export default function CanvasEditor({
             format: 'png',
             multiplier: 3,
             quality: 1,
+            left: rawCrop.left,
+            top: rawCrop.top,
+            width: rawCrop.width,
+            height: rawCrop.height,
             filter: (obj) => {
               const tagged = obj as SchemaBoundObject;
               if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
@@ -3408,6 +3541,10 @@ export default function CanvasEditor({
             format: 'png',
             multiplier: 3,
             quality: 1,
+            left: mockupCrop.left,
+            top: mockupCrop.top,
+            width: mockupCrop.width,
+            height: mockupCrop.height,
             filter: (obj) => {
               const tagged = obj as SchemaBoundObject;
               if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
@@ -3612,6 +3749,7 @@ export default function CanvasEditor({
           : 'Failed to export and upload design. Please retry.'
       );
     } finally {
+      canvas.setViewportTransform(originalViewportTransform);
       canvas.backgroundColor = originalCanvasBg;
       hiddenPlaceholders.forEach(({ obj, prevVisible }) => {
         if (canvas.contains(obj)) obj.set('visible', prevVisible);
