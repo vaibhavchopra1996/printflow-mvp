@@ -307,7 +307,7 @@ export default function DirectUploader({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.cdr"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.cdr,application/pdf,image/png,image/jpeg,image/webp"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';

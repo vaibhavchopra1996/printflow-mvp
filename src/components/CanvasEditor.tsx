@@ -3219,19 +3219,30 @@ export default function CanvasEditor({
     const aspect = tileCanvasEl.height / Math.max(1, tileCanvasEl.width);
     const tileW = Math.max(18, baseTileW * (scalePct / 100));
     const tileH = Math.max(18, tileW * aspect);
-    const stepX = Math.max(24, tileW + spacingPx);
-    const stepY = Math.max(24, tileH + spacingPx);
 
-    const cols = Math.ceil(canvasWidthPx / stepX) + 2;
-    const rows = Math.ceil(canvasHeightPx / stepY) + 2;
+    // Compute rotated bounding box so angled tiles never overlap or leave empty sheet margins.
+    const rad = (rotationDeg * Math.PI) / 180;
+    const absCos = Math.abs(Math.cos(rad));
+    const absSin = Math.abs(Math.sin(rad));
+    const rotW = tileW * absCos + tileH * absSin;
+    const rotH = tileW * absSin + tileH * absCos;
+
+    const effectiveSpacing = Math.max(0, spacingPx);
+    const stepX = Math.max(24, Math.max(tileW, rotW) + effectiveSpacing);
+    const stepY = Math.max(24, Math.max(tileH, rotH) + effectiveSpacing);
+
+    const centerX = canvasWidthPx / 2;
+    const centerY = canvasHeightPx / 2;
+    const halfCols = Math.ceil((centerX + rotW) / stepX) + 1;
+    const halfRows = Math.ceil((centerY + rotH) / stepY) + 1;
     const tiles: FabricImage[] = [];
 
-    for (let r = -1; r < rows; r++) {
+    for (let r = -halfRows; r <= halfRows; r++) {
       const rowOffset =
         mode === 'diagonal' && Math.abs(r) % 2 === 1 ? stepX / 2 : 0;
-      for (let c = -1; c < cols; c++) {
-        const cx = c * stepX + rowOffset + stepX / 2;
-        const cy = r * stepY + stepY / 2;
+      for (let c = -halfCols; c <= halfCols; c++) {
+        const cx = centerX + c * stepX + rowOffset;
+        const cy = centerY + r * stepY;
         const tileImg = new FabricImage(tileCanvasEl, {
           left: cx,
           top: cy,
@@ -3253,6 +3264,13 @@ export default function CanvasEditor({
       hoverCursor: 'default',
       excludeFromExport: false,
     }) as TaggedFabricObject;
+    tileGroup.set({
+      originX: 'center',
+      originY: 'center',
+      left: centerX,
+      top: centerY,
+    });
+    tileGroup.setCoords();
     tileGroup.isButterPaperTileGroup = true;
 
     hasUserEditedRef.current = true;
