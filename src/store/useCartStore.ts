@@ -27,6 +27,7 @@ export interface CartItem {
   total_amount: number;
   design_file_url: string;
   print_file_url?: string;
+  print_pdf_url?: string;
   raw_artwork_url?: string;
   raw_artwork_file_name?: string;
   reference_proof_url?: string;
@@ -34,6 +35,8 @@ export interface CartItem {
   design_file_name: string;
   design_source: 'studio' | 'upload';
   preview_thumbnail_url: string | null;
+  manual_prepress_review?: boolean;
+  preflight_warnings?: string[];
   canvas_json?: Record<string, unknown> | null;
   exported_pages?: Array<{
     id: string;
@@ -133,6 +136,7 @@ function sanitizePersistedUrl(url: string | null | undefined): string | null {
 function sanitizeCartItemForPersistence(item: CartItem): CartItem {
   const safeDesignUrl = sanitizePersistedUrl(item.design_file_url) ?? '';
   const safePrintUrl = sanitizePersistedUrl(item.print_file_url) ?? safeDesignUrl;
+  const safePdfUrl = sanitizePersistedUrl(item.print_pdf_url) ?? undefined;
   const safeRawUrl = sanitizePersistedUrl(item.raw_artwork_url) ?? undefined;
   const safeProofUrl = sanitizePersistedUrl(item.reference_proof_url) ?? undefined;
   const safeThumbUrl = sanitizePersistedUrl(item.preview_thumbnail_url);
@@ -154,9 +158,12 @@ function sanitizeCartItemForPersistence(item: CartItem): CartItem {
     ...item,
     design_file_url: safeDesignUrl,
     print_file_url: safePrintUrl,
+    print_pdf_url: safePdfUrl,
     raw_artwork_url: safeRawUrl,
     reference_proof_url: safeProofUrl,
     preview_thumbnail_url: safeThumbUrl,
+    manual_prepress_review: item.manual_prepress_review,
+    preflight_warnings: item.preflight_warnings,
     exported_pages: safeExportedPages,
     // Strip bloated Fabric.js canvas snapshots from localStorage persistence.
     canvas_json: null,

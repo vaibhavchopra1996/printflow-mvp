@@ -18,12 +18,57 @@ import {
   type BrochureSide,
   type DiaryMaterialColor,
   type DieCutShapeType,
+  type EdgeMarginsMm,
   type EnvelopeSide,
   type MockupTransformState,
   type MonoCartonMode,
   type PxBox,
   type StudioMarginGeometry,
 } from '@/config/studioPresets';
+
+const DESKTOP_MAX_EXPORT_PIXELS = 24_000_000;
+const MOBILE_MAX_EXPORT_PIXELS = 12_000_000;
+
+/**
+ * Computes a dynamic Fabric.js export multiplier targeting 300 DPI from
+ * physical trim + bleed dimensions in millimeters, capped to a safe
+ * megapixel budget to avoid browser OOM on large-format / mobile exports.
+ */
+export function computeDynamicExportMultiplier(params: {
+  exportWidthPx: number;
+  exportHeightPx: number;
+  trimWidthMm: number;
+  trimHeightMm: number;
+  bleedMm: EdgeMarginsMm;
+  minMultiplier?: number;
+  isMobile?: boolean;
+}): number {
+  const safeW = Math.max(1, params.exportWidthPx);
+  const safeH = Math.max(1, params.exportHeightPx);
+  const totalW = Math.max(1, params.trimWidthMm + params.bleedMm.left + params.bleedMm.right);
+  const totalH = Math.max(1, params.trimHeightMm + params.bleedMm.top + params.bleedMm.bottom);
+
+  const targetWidthPx = Math.round((totalW / 25.4) * 300);
+  const targetHeightPx = Math.round((totalH / 25.4) * 300);
+
+  const dpiMultiplier = Math.max(targetWidthPx / safeW, targetHeightPx / safeH);
+  const baseFloor = params.minMultiplier ?? 3;
+  let multiplier = Math.max(baseFloor, dpiMultiplier);
+
+  const isMobileViewport =
+    params.isMobile ??
+    (typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+  const maxPixels = isMobileViewport
+    ? MOBILE_MAX_EXPORT_PIXELS
+    : DESKTOP_MAX_EXPORT_PIXELS;
+
+  const estimatedPixels = safeW * multiplier * (safeH * multiplier);
+  if (estimatedPixels > maxPixels) {
+    multiplier = Math.sqrt(maxPixels / (safeW * safeH));
+  }
+
+  return Math.max(1, Math.round(multiplier * 100) / 100);
+}
 
 export type TaggedFabricObject = FabricObject & {
   isStudioOverlay?: boolean;

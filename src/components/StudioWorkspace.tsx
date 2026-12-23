@@ -67,12 +67,15 @@ const TWO_SIDED_UPSELL_CATEGORIES = new Set([
 interface ConfirmedDesignState {
   designFileUrl: string;
   designFileName: string;
+  printPdfUrl?: string;
   rawArtworkUrl?: string;
   rawArtworkFileName?: string;
   referenceProofUrl?: string;
   referenceProofFileName?: string;
   designSource: 'studio' | 'upload';
   previewThumbnailUrl: string | null;
+  manualPrepressReview?: boolean;
+  preflightWarnings?: string[];
   canvasJson: Record<string, unknown> | null;
   exportedPages?: ExportedPageEntry[];
   shapeMask?: DieCutShapeType | null;
@@ -258,6 +261,7 @@ export default function StudioWorkspace({
       quantity: pricing.quantity,
       design_file_url: confirmedDesign.designFileUrl,
       print_file_url: confirmedDesign.designFileUrl,
+      print_pdf_url: confirmedDesign.printPdfUrl,
       raw_artwork_url: confirmedDesign.rawArtworkUrl,
       raw_artwork_file_name: confirmedDesign.rawArtworkFileName,
       reference_proof_url: confirmedDesign.referenceProofUrl,
@@ -265,6 +269,8 @@ export default function StudioWorkspace({
       design_file_name: confirmedDesign.designFileName,
       design_source: confirmedDesign.designSource,
       preview_thumbnail_url: confirmedDesign.previewThumbnailUrl,
+      manual_prepress_review: confirmedDesign.manualPrepressReview,
+      preflight_warnings: confirmedDesign.preflightWarnings,
       canvas_json: confirmedDesign.canvasJson,
       exported_pages: confirmedDesign.exportedPages,
       shape_mask: confirmedDesign.shapeMask ?? null,
@@ -649,12 +655,23 @@ export default function StudioWorkspace({
               setConfirmedDesign({
                 designFileUrl: result.print_file_url,
                 designFileName: result.designFileName,
+                printPdfUrl: result.print_pdf_url,
                 rawArtworkUrl: result.rawArtworkUrl,
                 rawArtworkFileName: result.rawArtworkFileName,
                 referenceProofUrl: result.referenceProofUrl,
                 referenceProofFileName: result.referenceProofFileName,
                 designSource: 'studio',
                 previewThumbnailUrl: result.previewThumbnailUrl,
+                preflightWarnings: result.preflight
+                  ? [
+                      ...result.preflight.emptyRequiredFields.map((f) => `Empty required: ${f}`),
+                      ...(result.preflight.outOfSafeZoneCount > 0
+                        ? [`${result.preflight.outOfSafeZoneCount} element(s) outside safe zone`]
+                        : []),
+                      ...result.preflight.lowDpiImages.map((i) => `Low DPI (${i.dpi}): ${i.label}`),
+                      ...(result.preflight.bindingWarning ? [result.preflight.bindingWarning] : []),
+                    ]
+                  : undefined,
                 canvasJson: result.canvas_json,
                 exportedPages: result.exportedPages,
                 shapeMask: result.shapeMask ?? null,
@@ -692,6 +709,11 @@ export default function StudioWorkspace({
                   designFileName: result.designFileName,
                   designSource: 'upload',
                   previewThumbnailUrl: result.previewThumbnailUrl,
+                  manualPrepressReview: result.manualPrepressReview,
+                  preflightWarnings:
+                    typeof result.imageDpi === 'number' && result.imageDpi < 150
+                      ? [`Low DPI upload (${result.imageDpi} DPI)`]
+                      : undefined,
                   canvasJson: null,
                 });
                 setSummaryDrawerOpen(true);

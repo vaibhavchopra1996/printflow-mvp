@@ -114,10 +114,12 @@ import {
   buildCalendarStructuralGroup,
   buildMarginAndStructuralOverlays,
   buildMockupBackdropGroup,
+  computeDynamicExportMultiplier,
   createCalendarStarterTexts,
   traceAlphaContourCutline,
   type TaggedFabricObject,
 } from '@/lib/studioGuides';
+import { exportPrintPdf } from '@/lib/exportPrintPdf';
 import { useCartStore } from '@/store/useCartStore';
 
 export interface ExportedPageEntry {
@@ -134,6 +136,7 @@ export interface ExportedPageEntry {
 export interface CanvasConfirmResult {
   designFileUrl: string;
   print_file_url: string;
+  print_pdf_url?: string;
   rawArtworkUrl?: string;
   rawArtworkFileName?: string;
   referenceProofUrl?: string;
@@ -3304,6 +3307,7 @@ export default function CanvasEditor({
     const preflightReport = evaluateCanvasDpiAndPreflight(canvas);
 
     const exportedPages: ExportedPageEntry[] = [];
+    const pdfPageInputs: Array<{ pngBytes: Uint8Array; label: string }> = [];
     const hiddenPlaceholders: Array<{ obj: FabricObject; prevVisible: boolean }> = [];
     const originalCanvasBg = canvas.backgroundColor;
     const originalViewportTransform = [...canvas.viewportTransform] as [
@@ -3502,10 +3506,18 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
+          const rawMultiplier = computeDynamicExportMultiplier({
+            exportWidthPx: rawCrop.width,
+            exportHeightPx: rawCrop.height,
+            trimWidthMm: marginGeometryRef.current.trimWidthMm,
+            trimHeightMm: marginGeometryRef.current.trimHeightMm,
+            bleedMm: marginGeometryRef.current.preset.bleedMm,
+          });
+
           const rawBlob = await withTimeout(
             canvas.toBlob({
               format: 'png',
-              multiplier: 3,
+              multiplier: rawMultiplier,
               quality: 1,
               left: rawCrop.left,
               top: rawCrop.top,
@@ -3529,6 +3541,11 @@ export default function CanvasEditor({
               `Failed to generate Raw Artwork 3x PNG for ${pageSlot.label}.`
             );
           }
+
+          pdfPageInputs.push({
+            pngBytes: new Uint8Array(await rawBlob.arrayBuffer()),
+            label: pageSlot.label,
+          });
 
           const rawFileName = `${productSlug}${pageSuffix}-raw-artwork-${ts}.png`;
           const rawArtworkUrl = await uploadBlobWithRetry(
@@ -3567,10 +3584,18 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
+          const proofMultiplier = computeDynamicExportMultiplier({
+            exportWidthPx: mockupCrop.width,
+            exportHeightPx: mockupCrop.height,
+            trimWidthMm: marginGeometryRef.current.trimWidthMm,
+            trimHeightMm: marginGeometryRef.current.trimHeightMm,
+            bleedMm: marginGeometryRef.current.preset.bleedMm,
+          });
+
           const proofBlob = await withTimeout(
             canvas.toBlob({
               format: 'png',
-              multiplier: 3,
+              multiplier: proofMultiplier,
               quality: 1,
               left: mockupCrop.left,
               top: mockupCrop.top,
@@ -3649,10 +3674,18 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
+          const flatMultiplier = computeDynamicExportMultiplier({
+            exportWidthPx: canvasWidthPx,
+            exportHeightPx: canvasHeightPx,
+            trimWidthMm: marginGeometryRef.current.trimWidthMm,
+            trimHeightMm: marginGeometryRef.current.trimHeightMm,
+            bleedMm: marginGeometryRef.current.preset.bleedMm,
+          });
+
           const blob = await withTimeout(
             canvas.toBlob({
               format: 'png',
-              multiplier: 3,
+              multiplier: flatMultiplier,
               quality: 1,
               filter: (obj) => {
                 const tagged = obj as SchemaBoundObject;
@@ -3670,6 +3703,11 @@ export default function CanvasEditor({
           if (!blob) {
             throw new Error(`Failed to generate 3x PNG export for ${pageSlot.label}.`);
           }
+
+          pdfPageInputs.push({
+            pngBytes: new Uint8Array(await blob.arrayBuffer()),
+            label: pageSlot.label,
+          });
 
           const fileName =
             workingPages.length > 1
@@ -3714,6 +3752,40 @@ export default function CanvasEditor({
       setPages(workingPages);
       pagesRef.current = workingPages;
 
+      // AUDIT-04: Generate and upload single bundled print-ready PDF (clean RGB PNGs + exact mm + bleed + crop marks)
+      let printPdfUrl: string | undefined;
+      if (pdfPageInputs.length > 0) {
+        try {
+          setExportProgressText('Generating print-ready PDF...');
+          const pdfResult = await withTimeout(
+            exportPrintPdf({
+              pages: pdfPageInputs,
+              productName,
+              trimWidthMm: marginGeometryRef.current.trimWidthMm,
+              trimHeightMm: marginGeometryRef.current.trimHeightMm,
+              marginPreset: marginGeometryRef.current.preset.id,
+              bleedMm: marginGeometryRef.current.preset.bleedMm,
+            }),
+            25000,
+            'Timed out generating print-ready PDF.'
+          );
+          const pdfFileName = `${productSlug}-print-ready-${Date.now()}.pdf`;
+          setExportProgressText('Uploading print-ready PDF...');
+          printPdfUrl = await uploadBlobWithRetry({
+            folder: 'studio',
+            productSlug,
+            fileName: pdfFileName,
+            blob: pdfResult.blob,
+            contentType: 'application/pdf',
+          });
+        } catch (pdfErr) {
+          console.warn(
+            '[CanvasEditor] Print-ready PDF export skipped; PNG exports remain intact:',
+            pdfErr
+          );
+        }
+      }
+
       const primaryExport = exportedPages[0];
       const primaryRawUrl = primaryExport.rawArtworkUrl ?? primaryExport.url;
       const primaryRawFileName =
@@ -3735,6 +3807,19 @@ export default function CanvasEditor({
           exportedPngUrl: p.exportedPngUrl,
         })),
         exported_pages: exportedPages,
+        ...(printPdfUrl ? { print_pdf_url: printPdfUrl } : {}),
+        trim_width_mm: marginGeometryRef.current.trimWidthMm,
+        trim_height_mm: marginGeometryRef.current.trimHeightMm,
+        margin_preset: marginGeometryRef.current.preset.id,
+        bleed_included: !marginGeometryRef.current.preset.bleedEqualsTrim,
+        preflight_warnings: [
+          ...preflightReport.emptyRequiredFields.map((f) => `Empty required: ${f}`),
+          ...(preflightReport.outOfSafeZoneCount > 0
+            ? [`${preflightReport.outOfSafeZoneCount} element(s) outside safe zone`]
+            : []),
+          ...preflightReport.lowDpiImages.map((i) => `Low DPI (${i.dpi}): ${i.label}`),
+          ...(preflightReport.bindingWarning ? [preflightReport.bindingWarning] : []),
+        ],
         ...(shouldDualExport
           ? {
               raw_artwork_url: primaryRawUrl,
@@ -3770,6 +3855,7 @@ export default function CanvasEditor({
       onDesignConfirmed({
         designFileUrl: primaryRawUrl,
         print_file_url: primaryRawUrl,
+        ...(printPdfUrl ? { print_pdf_url: printPdfUrl } : {}),
         ...(shouldDualExport
           ? {
               rawArtworkUrl: primaryRawUrl,

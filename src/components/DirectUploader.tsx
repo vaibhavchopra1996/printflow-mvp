@@ -11,21 +11,24 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+import { PDFDocument } from 'pdf-lib';
 import {
   checkCatalogueBindingRule,
-  detectPdfPageCount,
 } from '@/config/compatibilityMatrix';
+import { inferTrimDimensionsMm } from '@/config/studioPresets';
 import { createClient } from '@/lib/supabase/client';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 20000;
-const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.cdr'];
+const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.cdr'];
 
 export interface DirectUploadResult {
   designFileUrl: string;
   designFileName: string;
   previewThumbnailUrl: string | null;
   detectedPdfPages?: number | null;
+  imageDpi?: number | null;
+  manualPrepressReview?: boolean;
 }
 
 interface DirectUploaderProps {
@@ -56,6 +59,7 @@ export default function DirectUploader({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [detectedPdfPages, setDetectedPdfPages] = useState<number | null>(null);
+  const [detectedImageDpi, setDetectedImageDpi] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -69,7 +73,8 @@ export default function DirectUploader({
   const isImageFile =
     fileExtension === '.png' ||
     fileExtension === '.jpg' ||
-    fileExtension === '.jpeg';
+    fileExtension === '.jpeg' ||
+    fileExtension === '.webp';
   const isPdfFile = fileExtension === '.pdf';
   const isCdrFile = fileExtension === '.cdr';
 
@@ -87,15 +92,16 @@ export default function DirectUploader({
     };
   }, [selectedFile, isCdrFile]);
 
-  function validateAndSetFile(file: File) {
+  async function validateAndSetFile(file: File) {
     setErrorMsg(null);
     setUploadedUrl(null);
     setDetectedPdfPages(null);
+    setDetectedImageDpi(null);
 
     const ext = getFileExtension(file.name);
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       setErrorMsg(
-        'Unsupported file type. Allowed formats: .pdf, .png, .jpg, .jpeg, .cdr'
+        'Unsupported file type. Allowed formats: .pdf, .png, .jpg, .jpeg, .webp, .cdr'
       );
       return;
     }
@@ -107,12 +113,51 @@ export default function DirectUploader({
       return;
     }
 
-    setSelectedFile(file);
+    // AUDIT-05: Detect corrupt or password-encrypted PDFs gracefully via pdf-lib
     if (ext === '.pdf') {
-      void detectPdfPageCount(file).then((count) => {
-        setDetectedPdfPages(count);
-      });
+      try {
+        const buffer = await file.arrayBuffer();
+        const pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: false });
+        setDetectedPdfPages(pdfDoc.getPageCount());
+      } catch (pdfErr) {
+        const msg = pdfErr instanceof Error ? pdfErr.message.toLowerCase() : '';
+        if (msg.includes('encrypt') || msg.includes('password')) {
+          setErrorMsg(
+            'This PDF is password-protected or encrypted. Please export an unlocked print-ready PDF and try again.'
+          );
+        } else {
+          setErrorMsg(
+            'This PDF file appears corrupted or unreadable. Please re-export it and try again.'
+          );
+        }
+        setSelectedFile(null);
+        return;
+      }
     }
+
+    // AUDIT-05: Check natural pixel dimensions against physical trim size (<150 DPI warning)
+    if (ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.webp') {
+      const trim = inferTrimDimensionsMm({
+        category: productCategory,
+        productSlug,
+        variantDimensions: variantLabel,
+      });
+      const probeUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const dpiX = img.naturalWidth / Math.max(0.1, trim.widthMm / 25.4);
+        const dpiY = img.naturalHeight / Math.max(0.1, trim.heightMm / 25.4);
+        const effectiveDpi = Math.round(Math.min(dpiX, dpiY));
+        setDetectedImageDpi(effectiveDpi);
+        URL.revokeObjectURL(probeUrl);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(probeUrl);
+      };
+      img.src = probeUrl;
+    }
+
+    setSelectedFile(file);
   }
 
   function handleDrop(e: React.DragEvent<HTMLDivElement>) {
@@ -192,6 +237,8 @@ export default function DirectUploader({
         designFileName: selectedFile.name,
         previewThumbnailUrl: isImageFile ? publicUrl : null,
         detectedPdfPages,
+        imageDpi: detectedImageDpi,
+        manualPrepressReview: isCdrFile,
       });
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -251,6 +298,7 @@ export default function DirectUploader({
           <span className="rounded-md bg-white px-2.5 py-1 shadow-sm">.PDF</span>
           <span className="rounded-md bg-white px-2.5 py-1 shadow-sm">.PNG</span>
           <span className="rounded-md bg-white px-2.5 py-1 shadow-sm">.JPG</span>
+          <span className="rounded-md bg-white px-2.5 py-1 shadow-sm">.WEBP</span>
           <span className="rounded-md bg-amber-50 px-2.5 py-1 text-amber-800 shadow-sm">
             .CDR (CorelDRAW)
           </span>
@@ -259,7 +307,7 @@ export default function DirectUploader({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.cdr"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.cdr"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
@@ -322,6 +370,17 @@ export default function DirectUploader({
           </div>
 
           {/* Preview Area */}
+          {isImageFile && detectedImageDpi !== null && detectedImageDpi < 150 && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Low Resolution Warning ({detectedImageDpi} DPI — below 150 DPI minimum):
+                this artwork may print blurry at the selected trim size. Upload a
+                higher-resolution file if possible.
+              </span>
+            </div>
+          )}
+
           {isImageFile && previewUrl && (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
               <img
@@ -416,8 +475,8 @@ export default function DirectUploader({
                     <span className="rounded bg-amber-200 px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide text-amber-900">
                       CorelDRAW (.CDR)
                     </span>
-                    <span className="text-xs font-semibold text-amber-800">
-                      Press-Ready Vector File
+                    <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
+                      Manual Prepress Review
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-amber-800">

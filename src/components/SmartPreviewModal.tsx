@@ -136,9 +136,12 @@ export default function SmartPreviewModal({
           {viewTab === 'mockup' ? (
             <ProductMockupFrame
               category={category}
-              imageUrl={previewUrl}
+              imageUrl={previewUrl || flatProofUrl}
               alt={`${productName} Smart Proof`}
-              exportedPages={exportedPages}
+              exportedPages={exportedPages.map((pg) => ({
+                ...pg,
+                url: pg.url || pg.referenceProofUrl || pg.rawArtworkUrl || flatProofUrl || '',
+              }))}
               shapeMask={shapeMask}
               isAlreadyMergedProof={Boolean(
                 previewUrl?.includes('-reference-proof-') ||
@@ -241,6 +244,11 @@ export default function SmartPreviewModal({
             </ul>
           )}
         </div>
+
+        {/* Non-blocking sRGB-to-CMYK Color Shift Notice (AUDIT-04) */}
+        <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
+          Colors are exported in sRGB; slight darkening may occur when converted to CMYK on press.
+        </p>
 
         {/* Mandatory Approval Gate Checkbox */}
         <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs font-semibold text-slate-800">
