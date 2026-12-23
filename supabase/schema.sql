@@ -232,6 +232,18 @@ CREATE POLICY "Admins can update all orders"
 -- ============================================================================
 -- 4. STORAGE BUCKET: print-designs (25MB limit: PNG, JPG, PDF, CDR)
 -- ============================================================================
+-- IMPORTANT (AUDIT-02 cutover plan — DO NOT flip public = FALSE yet):
+-- Flipping print-designs to public = FALSE immediately will break existing
+-- live storefront template thumbnails and historical order image URLs (403).
+-- Planned migration sequence:
+--   1. Backfill / serve private objects (orders/studio/uploads) via server-side
+--      supabase.storage.from('print-designs').createSignedUrl(path, ttl).
+--   2. Keep public catalog assets (templates/, products/) in a separate public
+--      bucket OR generate signed URLs for all template reads.
+--   3. Update admin/order download views and cart thumbnails to consume signed URLs.
+--   4. Only after zero public-URL references remain, run:
+--        UPDATE storage.buckets SET public = FALSE WHERE id = 'print-designs';
+--      and restrict SELECT policy to authenticated owners / public.is_admin().
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (

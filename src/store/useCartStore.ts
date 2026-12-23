@@ -109,6 +109,95 @@ function computeItemTotals(
   };
 }
 
+const MAX_PERSISTED_DATA_URL_LENGTH = 1024;
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const maybeErr = err as { name?: string; code?: number };
+  return (
+    maybeErr.name === 'QuotaExceededError' ||
+    maybeErr.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    maybeErr.code === 22 ||
+    maybeErr.code === 1014
+  );
+}
+
+function sanitizePersistedUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('data:image/') && url.length > MAX_PERSISTED_DATA_URL_LENGTH) {
+    return null;
+  }
+  return url;
+}
+
+function sanitizeCartItemForPersistence(item: CartItem): CartItem {
+  const safeDesignUrl = sanitizePersistedUrl(item.design_file_url) ?? '';
+  const safePrintUrl = sanitizePersistedUrl(item.print_file_url) ?? safeDesignUrl;
+  const safeRawUrl = sanitizePersistedUrl(item.raw_artwork_url) ?? undefined;
+  const safeProofUrl = sanitizePersistedUrl(item.reference_proof_url) ?? undefined;
+  const safeThumbUrl = sanitizePersistedUrl(item.preview_thumbnail_url);
+
+  const safeExportedPages = Array.isArray(item.exported_pages)
+    ? item.exported_pages.map((page) => ({
+        id: page.id,
+        label: page.label,
+        url: sanitizePersistedUrl(page.url) ?? '',
+        fileName: page.fileName,
+        rawArtworkUrl: sanitizePersistedUrl(page.rawArtworkUrl) ?? undefined,
+        rawArtworkFileName: page.rawArtworkFileName,
+        referenceProofUrl: sanitizePersistedUrl(page.referenceProofUrl) ?? undefined,
+        referenceProofFileName: page.referenceProofFileName,
+      }))
+    : undefined;
+
+  return {
+    ...item,
+    design_file_url: safeDesignUrl,
+    print_file_url: safePrintUrl,
+    raw_artwork_url: safeRawUrl,
+    reference_proof_url: safeProofUrl,
+    preview_thumbnail_url: safeThumbUrl,
+    exported_pages: safeExportedPages,
+    // Strip bloated Fabric.js canvas snapshots from localStorage persistence.
+    canvas_json: null,
+  };
+}
+
+const safeCartStorage = createJSONStorage<Partial<CartState>>(() => ({
+  getItem: (name: string) => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem(name) : null;
+    } catch (err) {
+      console.warn('[useCartStore] Unable to read localStorage:', err);
+      return null;
+    }
+  },
+  setItem: (name: string, value: string) => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(name, value);
+      }
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        console.warn(
+          '[useCartStore] localStorage quota exceeded; skipping persistence to keep checkout unblocked.'
+        );
+        return;
+      }
+      console.warn('[useCartStore] Failed to persist cart state:', err);
+    }
+  },
+  removeItem: (name: string) => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(name);
+      }
+    } catch (err) {
+      console.warn('[useCartStore] Unable to remove localStorage key:', err);
+    }
+  },
+}));
+
 export const useCartStore = create<CartState>()(
   persist(
     (set) => ({
@@ -185,7 +274,30 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: 'printflow-cart-storage',
-      storage: createJSONStorage(() => localStorage),
+      storage: safeCartStorage,
+      partialize: (state) => ({
+        items: state.items.map(sanitizeCartItemForPersistence),
+        reEditDraft: state.reEditDraft
+          ? {
+              product_slug: state.reEditDraft.product_slug,
+              variant_id: state.reEditDraft.variant_id,
+              quantity: state.reEditDraft.quantity,
+              cart_item_id: state.reEditDraft.cart_item_id,
+              canvas_json: null,
+            }
+          : null,
+        latestStudioExport: state.latestStudioExport
+          ? {
+              product_slug: state.latestStudioExport.product_slug,
+              print_file_url:
+                sanitizePersistedUrl(state.latestStudioExport.print_file_url) ?? '',
+              design_file_name: state.latestStudioExport.design_file_name,
+              canvas_json: {},
+              updated_at: state.latestStudioExport.updated_at,
+            }
+          : null,
+        makeItYoursDraft: state.makeItYoursDraft,
+      }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
       },

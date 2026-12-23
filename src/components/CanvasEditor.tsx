@@ -88,7 +88,7 @@ import { useCanvasScrollZoom } from '@/hooks/studio/useCanvasScrollZoom';
 import { useCanvasHistory } from '@/hooks/studio/useCanvasHistory';
 import { useCanvasOverlays } from '@/hooks/studio/useCanvasOverlays';
 import { useCanvasCommands } from '@/hooks/studio/useCanvasCommands';
-import { uploadBlobViaSignedUrl, uploadBlobWithRetry } from '@/hooks/studio/useCanvasExport';
+import { uploadBlobViaSignedUrl, uploadBlobWithRetry, withTimeout } from '@/hooks/studio/useCanvasExport';
 import {
   DIARY_MATERIAL_SWATCHES,
   DIE_CUT_SHAPES,
@@ -1730,7 +1730,11 @@ export default function CanvasEditor({
           height: canvasHeightPx,
         });
         try {
-          await tempCanvas.loadFromJSON(pageSlot.fabricJson);
+          await withTimeout(
+            tempCanvas.loadFromJSON(pageSlot.fabricJson),
+            12000,
+            `Timed out loading canvas JSON for page "${pageSlot.label}".`
+          );
           const loaded = tempCanvas.getObjects();
           for (const obj of loaded) {
             tempCanvas.remove(obj);
@@ -1745,8 +1749,18 @@ export default function CanvasEditor({
             canvas.backgroundColor = pageSlot.fabricJson.background;
             setBgColor(pageSlot.fabricJson.background);
           }
+        } catch (err) {
+          console.warn(
+            `[CanvasEditor] Failed to load page "${pageSlot.label}" from JSON; falling back to starter objects:`,
+            err
+          );
+          addStarterObjectsForPage(canvas, pageSlot);
         } finally {
-          tempCanvas.dispose();
+          try {
+            tempCanvas.dispose();
+          } catch {
+            // Ignore dispose errors on detached canvas
+          }
         }
       } else {
         addStarterObjectsForPage(canvas, pageSlot);
@@ -3374,9 +3388,15 @@ export default function CanvasEditor({
             ? `page ${i + 1} of ${workingPages.length} (${pageSlot.label})`
             : '';
 
-        if (workingPages.length > 1) {
-          await loadPageOntoCanvas(canvas, pageSlot);
-        }
+        try {
+          if (workingPages.length > 1) {
+            setExportProgressText(`Loading ${pageTag}...`);
+            await withTimeout(
+              loadPageOntoCanvas(canvas, pageSlot),
+              15000,
+              `Timed out loading ${pageTag}.`
+            );
+          }
 
         const pageBg = canvas.backgroundColor;
 
@@ -3482,23 +3502,27 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
-          const rawBlob = await canvas.toBlob({
-            format: 'png',
-            multiplier: 3,
-            quality: 1,
-            left: rawCrop.left,
-            top: rawCrop.top,
-            width: rawCrop.width,
-            height: rawCrop.height,
-            filter: (obj) => {
-              const tagged = obj as SchemaBoundObject;
-              if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
-              if (tagged.isPlaceholder && !tagged.isEdited) return false;
-              if (obj === shapeOverlay || tagged.isShapeOverlay) return false;
-              if (tagged.isMockupBackdrop) return false;
-              return true;
-            },
-          });
+          const rawBlob = await withTimeout(
+            canvas.toBlob({
+              format: 'png',
+              multiplier: 3,
+              quality: 1,
+              left: rawCrop.left,
+              top: rawCrop.top,
+              width: rawCrop.width,
+              height: rawCrop.height,
+              filter: (obj) => {
+                const tagged = obj as SchemaBoundObject;
+                if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+                if (tagged.isPlaceholder && !tagged.isEdited) return false;
+                if (obj === shapeOverlay || tagged.isShapeOverlay) return false;
+                if (tagged.isMockupBackdrop) return false;
+                return true;
+              },
+            }),
+            20000,
+            `Timed out rendering Raw Artwork 3x PNG for ${pageSlot.label}.`
+          );
 
           if (!rawBlob) {
             throw new Error(
@@ -3543,21 +3567,25 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
-          const proofBlob = await canvas.toBlob({
-            format: 'png',
-            multiplier: 3,
-            quality: 1,
-            left: mockupCrop.left,
-            top: mockupCrop.top,
-            width: mockupCrop.width,
-            height: mockupCrop.height,
-            filter: (obj) => {
-              const tagged = obj as SchemaBoundObject;
-              if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
-              if (tagged.isPlaceholder && !tagged.isEdited) return false;
-              return true;
-            },
-          });
+          const proofBlob = await withTimeout(
+            canvas.toBlob({
+              format: 'png',
+              multiplier: 3,
+              quality: 1,
+              left: mockupCrop.left,
+              top: mockupCrop.top,
+              width: mockupCrop.width,
+              height: mockupCrop.height,
+              filter: (obj) => {
+                const tagged = obj as SchemaBoundObject;
+                if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+                if (tagged.isPlaceholder && !tagged.isEdited) return false;
+                return true;
+              },
+            }),
+            20000,
+            `Timed out rendering Mockup Reference Proof 3x PNG for ${pageSlot.label}.`
+          );
 
           if (!proofBlob) {
             throw new Error(
@@ -3621,19 +3649,23 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
-          const blob = await canvas.toBlob({
-            format: 'png',
-            multiplier: 3,
-            quality: 1,
-            filter: (obj) => {
-              const tagged = obj as SchemaBoundObject;
-              if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
-              if (tagged.isPlaceholder && !tagged.isEdited) return false;
-              if (obj === shapeOverlay && !includeShapeInExport) return false;
-              if (tagged.isMockupBackdrop && !includeMockupInExport) return false;
-              return true;
-            },
-          });
+          const blob = await withTimeout(
+            canvas.toBlob({
+              format: 'png',
+              multiplier: 3,
+              quality: 1,
+              filter: (obj) => {
+                const tagged = obj as SchemaBoundObject;
+                if (obj.excludeFromExport || tagged.isStudioOverlay) return false;
+                if (tagged.isPlaceholder && !tagged.isEdited) return false;
+                if (obj === shapeOverlay && !includeShapeInExport) return false;
+                if (tagged.isMockupBackdrop && !includeMockupInExport) return false;
+                return true;
+              },
+            }),
+            20000,
+            `Timed out rendering 3x PNG export for ${pageSlot.label}.`
+          );
 
           if (!blob) {
             throw new Error(`Failed to generate 3x PNG export for ${pageSlot.label}.`);
@@ -3668,6 +3700,13 @@ export default function CanvasEditor({
 
           workingPages = workingPages.map((p) =>
             p.id === pageSlot.id ? { ...p, exportedPngUrl: publicUrl } : p
+          );
+        }
+        } catch (pageErr) {
+          const msg =
+            pageErr instanceof Error ? pageErr.message : 'Unknown export error.';
+          throw new Error(
+            pageTag ? `Export failed on ${pageTag}: ${msg}` : msg
           );
         }
       }
@@ -3755,49 +3794,68 @@ export default function CanvasEditor({
           : 'Failed to export and upload design. Please retry.'
       );
     } finally {
-      canvas.setViewportTransform(originalViewportTransform);
-      canvas.backgroundColor = originalCanvasBg;
-      hiddenPlaceholders.forEach(({ obj, prevVisible }) => {
-        if (canvas.contains(obj)) obj.set('visible', prevVisible);
-      });
-      if (workingPages.length > 1) {
-        const restorePage =
-          workingPages.find((p) => p.id === originalActiveId) ?? workingPages[0];
-        if (restorePage) {
-          activePageIdRef.current = restorePage.id;
-          setActivePageId(restorePage.id);
-          await loadPageOntoCanvas(canvas, restorePage);
+      try {
+        canvas.setViewportTransform(originalViewportTransform);
+        canvas.backgroundColor = originalCanvasBg;
+        hiddenPlaceholders.forEach(({ obj, prevVisible }) => {
+          if (canvas.contains(obj)) obj.set('visible', prevVisible);
+        });
+        if (workingPages.length > 1) {
+          const restorePage =
+            workingPages.find((p) => p.id === originalActiveId) ?? workingPages[0];
+          if (restorePage) {
+            activePageIdRef.current = restorePage.id;
+            setActivePageId(restorePage.id);
+            if (isCalendar && restorePage.calendarLeaf) {
+              setCalendarLeaf(restorePage.calendarLeaf);
+            }
+            try {
+              await withTimeout(
+                loadPageOntoCanvas(canvas, restorePage),
+                10000,
+                `Timed out restoring active page "${restorePage.label}".`
+              );
+            } catch (restoreErr) {
+              console.warn(
+                '[CanvasEditor] Failed to restore active page after export:',
+                restoreErr
+              );
+            }
+          }
         }
-      }
 
-      studioOverlaysRef.current.forEach((overlay) => {
-        overlay.set('visible', showMarginGuidesRef.current);
-      });
-      if (shapeOverlay) {
-        shapeOverlay.set({
-          visible: showShapeGuideRef.current,
-          excludeFromExport: !(
-            include_template_in_export ??
-            (isMockupMode
-              ? includeMockupProofRef.current && showShapeGuideRef.current
-              : showShapeGuideRef.current)
-          ),
+        studioOverlaysRef.current.forEach((overlay) => {
+          overlay.set('visible', showMarginGuidesRef.current);
         });
+        if (shapeOverlay) {
+          shapeOverlay.set({
+            visible: showShapeGuideRef.current,
+            excludeFromExport: !(
+              include_template_in_export ??
+              (isMockupMode
+                ? includeMockupProofRef.current && showShapeGuideRef.current
+                : showShapeGuideRef.current)
+            ),
+          });
+        }
+        if (mockupBackdropRef.current) {
+          mockupBackdropRef.current.set({
+            visible: true,
+            excludeFromExport: !(
+              include_template_in_export ?? includeMockupProofRef.current
+            ),
+          });
+        }
+        keepBleedGuideOnTop(canvas);
+        canvas.renderAll();
+      } catch (finallyErr) {
+        console.warn('[CanvasEditor] Export cleanup error:', finallyErr);
+      } finally {
+        isExportingRef.current = false;
+        setIsExporting(false);
+        onExportingChange?.(false);
+        setExportProgressText(null);
       }
-      if (mockupBackdropRef.current) {
-        mockupBackdropRef.current.set({
-          visible: true,
-          excludeFromExport: !(
-            include_template_in_export ?? includeMockupProofRef.current
-          ),
-        });
-      }
-      keepBleedGuideOnTop(canvas);
-      canvas.renderAll();
-      isExportingRef.current = false;
-      setIsExporting(false);
-      onExportingChange?.(false);
-      setExportProgressText(null);
     }
   }
 

@@ -190,7 +190,7 @@ export async function POST(request: Request) {
 
     const { data: pendingOrder, error: pendingFetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, user_id, total_amount, payment_status')
+      .select('*')
       .eq('razorpay_order_id', razorpay_order_id)
       .maybeSingle();
 
@@ -207,6 +207,11 @@ export async function POST(request: Request) {
           { error: 'Forbidden: order belongs to another account.' },
           { status: 403 }
         );
+      }
+
+      if (pendingOrder.payment_status === 'paid') {
+        // Idempotent: do not overwrite order_status if already paid / In Press / Dispatched.
+        return NextResponse.json({ order: pendingOrder, idempotent: true }, { status: 200 });
       }
 
       const pendingAmountPaise = Math.max(

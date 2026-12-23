@@ -29,8 +29,42 @@ const SignedUploadSchema = z.object({
     .regex(/^[a-z0-9-]+$/i, 'Invalid product slug'),
   fileName: z.string().min(1).max(200),
   fileSize: z.number().int().min(1).max(MAX_FILE_SIZE_BYTES),
-  contentType: z.string().optional(),
+  contentType: z.string().min(1).max(120),
+  magicBytesBase64: z.string().max(64).optional(),
 });
+
+function hasValidMagicBytes(ext: string, magicBytesBase64: string): boolean {
+  let bytes: Buffer;
+  try {
+    bytes = Buffer.from(magicBytesBase64, 'base64');
+  } catch {
+    return false;
+  }
+  if (bytes.length < 4) return false;
+
+  switch (ext) {
+    case '.png':
+      return (
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47
+      );
+    case '.jpg':
+    case '.jpeg':
+      return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    case '.webp':
+      return (
+        bytes.length >= 12 &&
+        bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    case '.pdf':
+      return bytes.subarray(0, 4).toString('ascii') === '%PDF';
+    default:
+      return true;
+  }
+}
 
 function getExtension(name: string): string {
   const idx = name.lastIndexOf('.');
@@ -52,7 +86,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const { folder, productSlug, fileName, contentType } = parsed.data;
+    const { folder, productSlug, fileName, contentType, magicBytesBase64 } =
+      parsed.data;
     const ext = getExtension(fileName);
 
     if (ADMIN_ONLY_FOLDERS.has(folder)) {
@@ -92,17 +127,24 @@ export async function POST(request: Request) {
       );
     }
 
-    if (contentType) {
-      const normalizedMime = contentType.split(';')[0].trim().toLowerCase();
-      const allowedMimes = EXTENSION_MIME_ALLOWLIST[ext];
-      if (!allowedMimes || !allowedMimes.has(normalizedMime)) {
-        return NextResponse.json(
-          {
-            error: `MIME type ${normalizedMime} is not allowed for ${ext} files.`,
-          },
-          { status: 400 }
-        );
-      }
+    const normalizedMime = contentType.split(';')[0].trim().toLowerCase();
+    const allowedMimes = EXTENSION_MIME_ALLOWLIST[ext];
+    if (!allowedMimes || !allowedMimes.has(normalizedMime)) {
+      return NextResponse.json(
+        {
+          error: `MIME type ${normalizedMime} is not allowed for ${ext} files.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (magicBytesBase64 && !hasValidMagicBytes(ext, magicBytesBase64)) {
+      return NextResponse.json(
+        {
+          error: `File signature does not match the declared ${ext} format.`,
+        },
+        { status: 400 }
+      );
     }
 
     const sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');

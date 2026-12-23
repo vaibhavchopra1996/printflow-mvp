@@ -1,6 +1,28 @@
 import { createClient } from '@/lib/supabase/client';
 import { MAX_UPLOAD_RETRIES, UPLOAD_TIMEOUT_MS } from '@/components/studio/studioTypes';
 
+/**
+ * Race a promise against a timeout, always clearing the timer in finally.
+ */
+export function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  });
+}
+
 export interface SignedUploadParams {
   folder: 'studio' | 'uploads' | 'templates';
   productSlug: string;

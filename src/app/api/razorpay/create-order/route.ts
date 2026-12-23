@@ -36,6 +36,18 @@ function amountsDiffer(a: number, b: number): boolean {
 
 export async function POST(request: Request) {
   try {
+    const supabaseSession = createClient();
+    const {
+      data: { user },
+    } = await supabaseSession.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Authentication required to create an order.' },
+        { status: 401 }
+      );
+    }
+
     const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
 
@@ -46,18 +58,6 @@ export async function POST(request: Request) {
             'Razorpay server credentials (NEXT_PUBLIC_RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured.',
         },
         { status: 500 }
-      );
-    }
-
-    const supabaseSession = createClient();
-    const {
-      data: { user },
-    } = await supabaseSession.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json(
-        { error: 'Authentication required to create an order.' },
-        { status: 401 }
       );
     }
 

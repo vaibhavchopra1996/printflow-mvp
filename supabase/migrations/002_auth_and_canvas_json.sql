@@ -95,6 +95,13 @@ CREATE INDEX IF NOT EXISTS idx_orders_canvas_json_gin ON public.orders USING GIN
 -- ============================================================================
 -- 3. STORAGE BUCKET & HARDENED POLICIES FOR print-designs (25MB)
 -- ============================================================================
+-- IMPORTANT (AUDIT-02 cutover plan — keep public = TRUE until cutover):
+-- Existing live template and order thumbnail URLs still use public object paths.
+-- Before setting public = FALSE:
+--   1. Migrate all order/studio/upload readers to createSignedUrl(path, ttl).
+--   2. Either split public catalog images (templates/, products/) into a public
+--      bucket or sign them server-side during catalog fetches.
+--   3. Flip public = FALSE and narrow SELECT policy to owner OR public.is_admin().
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (

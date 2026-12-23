@@ -107,7 +107,7 @@ export async function POST(req: Request) {
 
     const { data: existingOrder, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, payment_status, razorpay_payment_id, total_amount')
+      .select('id, payment_status, order_status, razorpay_payment_id, total_amount')
       .eq('razorpay_order_id', razorpayOrderId)
       .maybeSingle();
 
@@ -202,12 +202,22 @@ export async function POST(req: Request) {
       );
     }
 
-    if (existingOrder.payment_status === 'paid') {
+    const isAdvancedStatus =
+      existingOrder.order_status === 'printing' ||
+      existingOrder.order_status === 'dispatched' ||
+      existingOrder.order_status === 'delivered';
+
+    if (
+      existingOrder.payment_status === 'paid' ||
+      existingOrder.razorpay_payment_id === razorpayPaymentId ||
+      isAdvancedStatus
+    ) {
       return NextResponse.json({
         received: true,
         idempotent: true,
         order_id: existingOrder.id,
-        payment_status: 'paid',
+        payment_status: existingOrder.payment_status,
+        order_status: existingOrder.order_status,
       });
     }
 
@@ -218,7 +228,8 @@ export async function POST(req: Request) {
         razorpay_payment_id: razorpayPaymentId,
       })
       .eq('id', existingOrder.id)
-      .neq('payment_status', 'paid');
+      .neq('payment_status', 'paid')
+      .eq('order_status', 'received');
 
     if (updateError) {
       return NextResponse.json(
