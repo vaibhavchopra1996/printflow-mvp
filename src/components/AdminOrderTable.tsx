@@ -216,6 +216,7 @@ export default function AdminOrderTable({
                         const printPdfUrl =
                           item.print_pdf_url ?? canvasMeta?.print_pdf_url ?? null;
                         const inferredTrim = inferTrimDimensionsMm({
+                          category: item.product_name,
                           productSlug: item.product_slug,
                           variantDimensions: item.dimensions,
                         });

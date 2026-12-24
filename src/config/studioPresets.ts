@@ -235,32 +235,40 @@ export function inferTrimDimensionsMm(params: {
     };
   }
 
-  // Category & standard code fallbacks
+  // Category & standard code fallbacks (also infer from slug when category is omitted)
   const cat = params.category ?? '';
-  if (cat === 'Visiting Card') return { widthMm: 89, heightMm: 51 };
-  if (cat === 'Stickers and Labels') {
-    if (matchesAny(lower + ' ' + slugLower, ['custom', '3x3', '3"'])) {
-      return { widthMm: 76.2, heightMm: 76.2 };
-    }
+  const hint = `${cat} ${lower} ${slugLower}`.toLowerCase();
+  if (cat === 'Visiting Card' || hint.includes('visiting-card') || hint.includes('visiting card')) {
+    return { widthMm: 89, heightMm: 51 };
+  }
+  if (cat === 'Stickers and Labels' || hint.includes('sticker') || hint.includes('label')) {
     return { widthMm: 76.2, heightMm: 76.2 };
   }
-  if (cat === 'Notepad') {
+  if (cat === 'Notepad' || hint.includes('notepad')) {
     if (lower.includes('5.5') && lower.includes('8.5')) {
       return { widthMm: 139.7, heightMm: 215.9 };
     }
     return { widthMm: 101.6, heightMm: 139.7 };
   }
-  if (cat === 'Table Calendar') return { widthMm: 100, heightMm: 200 };
-  if (cat === 'Butter Paper') return { widthMm: 297, heightMm: 420 };
-  if (cat === 'Sunboard 3mm and 5mm') return { widthMm: 594, heightMm: 420 };
-  if (cat === 'Brochure') {
+  if (cat === 'Table Calendar' || hint.includes('table-calendar') || hint.includes('table calendar')) {
+    return { widthMm: 100, heightMm: 200 };
+  }
+  if (cat === 'Butter Paper' || hint.includes('butter-paper') || hint.includes('butter paper')) {
+    return { widthMm: 297, heightMm: 420 };
+  }
+  if (cat === 'Sunboard 3mm and 5mm' || hint.includes('sunboard')) {
+    return { widthMm: 594, heightMm: 420 };
+  }
+  if (cat === 'Brochure' || hint.includes('brochure')) {
     if (lower.includes('a6') || slugLower.includes('a6')) {
       return { widthMm: 315, heightMm: 148.5 };
     }
     return { widthMm: 297, heightMm: 210 };
   }
-  if (cat === 'Wall Calendar') return { widthMm: 210, heightMm: 297 };
-  if (cat === 'Envelopes') {
+  if (cat === 'Wall Calendar' || hint.includes('wall-calendar') || hint.includes('wall calendar')) {
+    return { widthMm: 210, heightMm: 297 };
+  }
+  if (cat === 'Envelopes' || hint.includes('envelope')) {
     if (lower.includes('#10') || lower.includes('10')) {
       return { widthMm: 241, heightMm: 105 };
     }
@@ -268,15 +276,25 @@ export function inferTrimDimensionsMm(params: {
     if (lower.includes('14.6')) return { widthMm: 146, heightMm: 110 };
     return { widthMm: 220, heightMm: 110 };
   }
-  if (cat === 'Tent Card') return { widthMm: 177.8, heightMm: 127 };
-  if (cat === 'Diary') return { widthMm: 40, heightMm: 80 };
-  if (cat === 'Carry Bag') {
+  if (cat === 'Tent Card' || hint.includes('tent-card') || hint.includes('tent card')) {
+    return { widthMm: 177.8, heightMm: 127 };
+  }
+  if (cat === 'Diary' || hint.includes('diary')) {
+    return { widthMm: 40, heightMm: 80 };
+  }
+  if (cat === 'Carry Bag' || hint.includes('carry-bag') || hint.includes('carry bag')) {
     if (lower.includes('medium')) return { widthMm: 115, heightMm: 220 };
     return { widthMm: 45, heightMm: 170 };
   }
-  if (cat === 'Hard Bound Book') return { widthMm: 297, heightMm: 210 };
-  if (cat === 'Flyers') return { widthMm: 148, heightMm: 210 };
-  if (cat === 'Catalogue') return { widthMm: 210, heightMm: 297 };
+  if (cat === 'Hard Bound Book' || hint.includes('hard-bound') || hint.includes('hard bound')) {
+    return { widthMm: 297, heightMm: 210 };
+  }
+  if (cat === 'Flyers' || hint.includes('flyer')) {
+    return { widthMm: 148, heightMm: 210 };
+  }
+  if (cat === 'Catalogue' || hint.includes('catalogue') || hint.includes('catalog')) {
+    return { widthMm: 210, heightMm: 297 };
+  }
 
   return { widthMm: 210, heightMm: 148 };
 }
