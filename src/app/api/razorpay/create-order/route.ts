@@ -8,12 +8,32 @@ import type { OrderItem, ProductWithVariants } from '@/types/database';
 
 const PRICE_TOLERANCE = 0.01;
 
+const ExportedPageSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  url: z.string().url(),
+  fileName: z.string().optional(),
+  rawArtworkUrl: z.string().url().optional(),
+  rawArtworkFileName: z.string().optional(),
+  referenceProofUrl: z.string().url().optional(),
+  referenceProofFileName: z.string().optional(),
+});
+
 const CartItemSchema = z.object({
   product_id: z.string().uuid(),
   variant_id: z.string().min(1),
   quantity: z.number().int().min(1).max(100000),
   design_file_url: z.string().url(),
   print_file_url: z.string().url().optional(),
+  print_pdf_url: z.string().url().nullable().optional(),
+  raw_artwork_url: z.string().url().nullable().optional(),
+  raw_artwork_file_name: z.string().nullable().optional(),
+  reference_proof_url: z.string().url().nullable().optional(),
+  reference_proof_file_name: z.string().nullable().optional(),
+  exported_pages: z.array(ExportedPageSchema).nullable().optional(),
+  manual_prepress_review: z.boolean().optional(),
+  preflight_warnings: z.array(z.string()).nullable().optional(),
+  shape_mask: z.string().nullable().optional(),
   design_file_name: z.string().min(1),
   design_source: z.enum(['studio', 'upload']),
   preview_thumbnail_url: z.string().nullable().optional(),
@@ -193,6 +213,15 @@ export async function POST(request: Request) {
         line_total: pricing.subtotal,
         design_file_url: printFileUrl,
         print_file_url: printFileUrl,
+        print_pdf_url: reqItem.print_pdf_url ?? undefined,
+        raw_artwork_url: reqItem.raw_artwork_url ?? undefined,
+        raw_artwork_file_name: reqItem.raw_artwork_file_name ?? undefined,
+        reference_proof_url: reqItem.reference_proof_url ?? undefined,
+        reference_proof_file_name: reqItem.reference_proof_file_name ?? undefined,
+        exported_pages: reqItem.exported_pages ?? undefined,
+        manual_prepress_review: reqItem.manual_prepress_review ?? undefined,
+        preflight_warnings: reqItem.preflight_warnings ?? undefined,
+        shape_mask: reqItem.shape_mask ?? null,
         design_file_name: reqItem.design_file_name,
         design_source: reqItem.design_source,
         preview_thumbnail_url: reqItem.preview_thumbnail_url ?? null,

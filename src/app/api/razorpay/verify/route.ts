@@ -17,12 +17,32 @@ const ShippingAddressSchema = z.object({
   country: z.string().min(2).default('India'),
 });
 
+const ExportedPageSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  url: z.string().url(),
+  fileName: z.string().optional(),
+  rawArtworkUrl: z.string().url().optional(),
+  rawArtworkFileName: z.string().optional(),
+  referenceProofUrl: z.string().url().optional(),
+  referenceProofFileName: z.string().optional(),
+});
+
 const CartItemSchema = z.object({
   product_id: z.string().uuid(),
   variant_id: z.string().min(1),
   quantity: z.number().int().min(1).max(100000),
   design_file_url: z.string().url(),
   print_file_url: z.string().url().optional(),
+  print_pdf_url: z.string().url().nullable().optional(),
+  raw_artwork_url: z.string().url().nullable().optional(),
+  raw_artwork_file_name: z.string().nullable().optional(),
+  reference_proof_url: z.string().url().nullable().optional(),
+  reference_proof_file_name: z.string().nullable().optional(),
+  exported_pages: z.array(ExportedPageSchema).nullable().optional(),
+  manual_prepress_review: z.boolean().optional(),
+  preflight_warnings: z.array(z.string()).nullable().optional(),
+  shape_mask: z.string().nullable().optional(),
   design_file_name: z.string().min(1),
   design_source: z.enum(['studio', 'upload']),
   preview_thumbnail_url: z.string().nullable().optional(),
@@ -178,6 +198,15 @@ export async function POST(request: Request) {
         line_total: pricing.subtotal,
         design_file_url: reqItem.print_file_url ?? reqItem.design_file_url,
         print_file_url: reqItem.print_file_url ?? reqItem.design_file_url,
+        print_pdf_url: reqItem.print_pdf_url ?? undefined,
+        raw_artwork_url: reqItem.raw_artwork_url ?? undefined,
+        raw_artwork_file_name: reqItem.raw_artwork_file_name ?? undefined,
+        reference_proof_url: reqItem.reference_proof_url ?? undefined,
+        reference_proof_file_name: reqItem.reference_proof_file_name ?? undefined,
+        exported_pages: reqItem.exported_pages ?? undefined,
+        manual_prepress_review: reqItem.manual_prepress_review ?? undefined,
+        preflight_warnings: reqItem.preflight_warnings ?? undefined,
+        shape_mask: reqItem.shape_mask ?? null,
         design_file_name: reqItem.design_file_name,
         design_source: reqItem.design_source,
         preview_thumbnail_url: reqItem.preview_thumbnail_url ?? null,
@@ -210,6 +239,47 @@ export async function POST(request: Request) {
       }
 
       if (pendingOrder.payment_status === 'paid') {
+        // Webhook may mark the order paid before /api/razorpay/verify arrives.
+        // Backfill real shipping details & prepress metadata if placeholder values remain,
+        // without downgrading payment_status or order_status.
+        const existingAddress = pendingOrder.shipping_address as
+          | { address_line1?: string; postal_code?: string; city?: string }
+          | null
+          | undefined;
+        const hasPlaceholderShipping =
+          !existingAddress ||
+          existingAddress.address_line1 === 'Pending Checkout' ||
+          existingAddress.city === 'Pending' ||
+          existingAddress.postal_code === '000000' ||
+          pendingOrder.customer_phone === 'Pending';
+
+        const pendingAmountPaise = Math.max(
+          100,
+          Math.round(Number(pendingOrder.total_amount) * 100)
+        );
+        if (hasPlaceholderShipping && pendingAmountPaise === expectedAmountPaise) {
+          const { data: hydratedOrder, error: hydrateError } = await supabaseAdmin
+            .from('orders')
+            .update({
+              customer_name: shipping_address.full_name,
+              customer_phone: shipping_address.phone,
+              shipping_address,
+              items: verifiedItems,
+              razorpay_payment_id:
+                pendingOrder.razorpay_payment_id ?? razorpay_payment_id,
+            })
+            .eq('id', pendingOrder.id)
+            .select('*')
+            .single();
+
+          if (!hydrateError && hydratedOrder) {
+            return NextResponse.json(
+              { order: hydratedOrder, idempotent: true, hydrated_shipping: true },
+              { status: 200 }
+            );
+          }
+        }
+
         // Idempotent: do not overwrite order_status if already paid / In Press / Dispatched.
         return NextResponse.json({ order: pendingOrder, idempotent: true }, { status: 200 });
       }
