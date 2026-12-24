@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -51,13 +51,28 @@ export default function SmartPreviewModal({
   const [viewTab, setViewTab] = useState<'mockup' | 'flat'>('mockup');
   const [flatImgFailed, setFlatImgFailed] = useState(false);
 
-  if (!open) return null;
-
   const flatProofUrl =
     rawArtworkUrl ||
     exportedPages.find((p) => Boolean(p.rawArtworkUrl))?.rawArtworkUrl ||
     exportedPages.find((p) => p.url && !p.url.includes('-reference-proof-'))?.url ||
     previewUrl;
+
+  const isDiaryCategory = category === 'Diary';
+  const [flatBackdrop, setFlatBackdrop] = useState<'dark' | 'light'>(
+    isDiaryCategory ? 'dark' : 'light'
+  );
+
+  useEffect(() => {
+    setFlatImgFailed(false);
+  }, [flatProofUrl, open]);
+
+  useEffect(() => {
+    if (open) {
+      setFlatBackdrop(isDiaryCategory ? 'dark' : 'light');
+    }
+  }, [open, isDiaryCategory]);
+
+  if (!open) return null;
 
   const hasBlockersOrWarnings =
     preflight.emptyRequiredFields.length > 0 ||
@@ -152,14 +167,40 @@ export default function SmartPreviewModal({
               size="lg"
             />
           ) : (
-            <div className="flex min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 sm:p-4">
+            <div className="flex min-h-[260px] w-full flex-col items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 sm:p-4">
               {flatProofUrl && !flatImgFailed ? (
-                <img
-                  src={flatProofUrl}
-                  alt={`${productName} Flat Clean Proof`}
-                  onError={() => setFlatImgFailed(true)}
-                  className="block max-h-[380px] w-auto max-w-full rounded-lg bg-white object-contain shadow-sm ring-1 ring-slate-200/80"
-                />
+                <>
+                  <div
+                    className={`flex max-h-[380px] w-full items-center justify-center overflow-hidden rounded-lg p-4 shadow-sm ring-1 transition-colors ${
+                      flatBackdrop === 'dark'
+                        ? 'bg-slate-800 ring-slate-700'
+                        : 'bg-white ring-slate-200/80'
+                    }`}
+                  >
+                    <img
+                      src={flatProofUrl}
+                      alt={`${productName} Flat Clean Proof`}
+                      onError={() => setFlatImgFailed(true)}
+                      className="block max-h-[348px] w-auto max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+                    <span>
+                      {isDiaryCategory
+                        ? 'Raw transparent imprint artwork — dark backdrop shown for legibility of light/white ink.'
+                        : 'Clean flat print artwork with guides and die-lines removed.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFlatBackdrop((prev) => (prev === 'dark' ? 'light' : 'dark'))
+                      }
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-600 transition hover:bg-slate-100"
+                    >
+                      {flatBackdrop === 'dark' ? 'Light backdrop' : 'Dark backdrop'}
+                    </button>
+                  </div>
+                </>
               ) : previewUrl && flatImgFailed && flatProofUrl !== previewUrl ? (
                 <img
                   src={previewUrl}
