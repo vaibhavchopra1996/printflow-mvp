@@ -1427,7 +1427,7 @@ export default function CanvasEditor({
           const label = imgObj.imageLabel || 'Uploaded Image';
           if (dpi < 150) {
             lowDpiImages.push({ label, dpi });
-          } else if (dpi <= 250) {
+          } else if (dpi < 300) {
             mediumDpiImages.push({ label, dpi });
           }
         }
@@ -1698,6 +1698,85 @@ export default function CanvasEditor({
         : [],
     };
   }
+
+  const serializeHistoryRef = useRef<(c: Canvas) => Record<string, unknown>>(
+    serializeUserObjectsToJson
+  );
+  serializeHistoryRef.current = serializeUserObjectsToJson;
+
+  const restoreHistoryRef = useRef<
+    (c: Canvas, snapshot: Record<string, unknown>) => Promise<void>
+  >(async () => {});
+  restoreHistoryRef.current = async (
+    canvas: Canvas,
+    snapshot: Record<string, unknown>
+  ) => {
+    isRebuildingOverlaysRef.current = true;
+    try {
+      const userObjs = canvas
+        .getObjects()
+        .filter((obj) => !isNonUserCanvasObject(obj));
+      userObjs.forEach((obj) => canvas.remove(obj));
+
+      await canvas.loadFromJSON(snapshot);
+      canvas.getObjects().forEach((obj) => {
+        if (!isNonUserCanvasObject(obj)) {
+          if (!(obj as TaggedFabricObject).isButterPaperTileGroup) {
+            applyTouchControls(obj, isCarryBag);
+          } else {
+            obj.set({ selectable: false, evented: false });
+          }
+        }
+      });
+      if (typeof snapshot.backgroundColor === 'string') {
+        canvas.backgroundColor = snapshot.backgroundColor;
+        setBgColor(snapshot.backgroundColor);
+      }
+      canvas.discardActiveObject();
+      rebuildStudioOverlays(canvas);
+      keepBleedGuideOnTop(canvas);
+      syncSelectionState(canvas);
+      evaluateCanvasDpiAndPreflight(canvas);
+      canvas.requestRenderAll();
+    } finally {
+      isRebuildingOverlaysRef.current = false;
+    }
+  };
+
+  const stableSerializeHistory = useCallback(
+    (c: Canvas) => serializeHistoryRef.current(c),
+    []
+  );
+  const stableRestoreHistory = useCallback(
+    (c: Canvas, snapshot: Record<string, unknown>) =>
+      restoreHistoryRef.current(c, snapshot),
+    []
+  );
+
+  const {
+    canUndo,
+    canRedo,
+    isRestoringRef,
+    pushSnapshot,
+    undo: handleUndo,
+    redo: handleRedo,
+    clearHistory,
+  } = useCanvasHistory({
+    fabricRef,
+    isInitializingRef,
+    isRebuildingOverlaysRef,
+    serialize: stableSerializeHistory,
+    restore: stableRestoreHistory,
+  });
+
+  const pushSnapshotRef = useRef(pushSnapshot);
+  pushSnapshotRef.current = pushSnapshot;
+  const handleUndoRef = useRef(handleUndo);
+  handleUndoRef.current = handleUndo;
+  const handleRedoRef = useRef(handleRedo);
+  handleRedoRef.current = handleRedo;
+  const clearHistoryRef = useRef(clearHistory);
+  clearHistoryRef.current = clearHistory;
 
   function capturePageThumbnail(canvas: Canvas): string {
     const prevVisibilities = studioOverlaysRef.current.map((o) => o.visible);
@@ -1998,6 +2077,8 @@ export default function CanvasEditor({
           initializeGuidesAndBackground();
           canvas.renderAll();
           loadShapeOverlay();
+          clearHistoryRef.current();
+          pushSnapshotRef.current();
         })
         .catch(() => {
           if (isCancelled) return;
@@ -2006,12 +2087,16 @@ export default function CanvasEditor({
           initializeGuidesAndBackground();
           canvas.renderAll();
           loadShapeOverlay();
+          clearHistoryRef.current();
+          pushSnapshotRef.current();
         });
     } else {
       addStarterObjectsForPage(canvas, activeSlot);
       initializeGuidesAndBackground();
       canvas.renderAll();
       loadShapeOverlay();
+      clearHistoryRef.current();
+      pushSnapshotRef.current();
       if (initialTemplate && makeItYoursDraft?.logoDataUrl) {
         void FabricImage.fromURL(makeItYoursDraft.logoDataUrl).then((logoImg) => {
           if (isCancelled) return;
@@ -2129,7 +2214,13 @@ export default function CanvasEditor({
       syncSelectionState(canvas);
     };
     const handleModified = (e?: { target?: FabricObject }) => {
-      if (isInitializingRef.current || isRebuildingOverlaysRef.current) return;
+      if (
+        isInitializingRef.current ||
+        isRebuildingOverlaysRef.current ||
+        isRestoringRef.current
+      ) {
+        return;
+      }
       const target = e?.target;
       const activeMockup = getActiveMockupLayer(canvas);
       const isMockupTarget = Boolean(
@@ -2157,6 +2248,7 @@ export default function CanvasEditor({
         rebuildStudioOverlays(canvas);
       }
       keepBleedGuideOnTop(canvas);
+      pushSnapshotRef.current();
     };
 
     canvas.on('selection:created', handleSelection);
@@ -2170,17 +2262,33 @@ export default function CanvasEditor({
     canvas.on('object:modified', handleModified);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       const target = e.target as HTMLElement | null;
-      if (
+      const isTypingInInput = Boolean(
         target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      if (isTypingInInput) return;
+
+      const isMod = e.metaKey || e.ctrlKey;
+      if (isMod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          void handleRedoRef.current();
+        } else {
+          void handleUndoRef.current();
+        }
         return;
       }
+      if (isMod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        void handleRedoRef.current();
+        return;
+      }
+
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
 
       const active = canvas.getActiveObject();
       if (!active || isNonUserCanvasObject(active)) return;
@@ -3326,6 +3434,11 @@ export default function CanvasEditor({
 
     const exportedPages: ExportedPageEntry[] = [];
     const pdfPageInputs: Array<{ pngBytes: Uint8Array; label: string }> = [];
+    let primaryExportMeta: {
+      multiplier: number;
+      effectiveDpi: number;
+      wasCapped: boolean;
+    } | null = null;
     const hiddenPlaceholders: Array<{ obj: FabricObject; prevVisible: boolean }> = [];
     const originalCanvasBg = canvas.backgroundColor;
     const originalViewportTransform = [...canvas.viewportTransform] as [
@@ -3524,18 +3637,21 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
-          const rawMultiplier = computeDynamicExportMultiplier({
+          const rawExportSpec = computeDynamicExportMultiplier({
             exportWidthPx: rawCrop.width,
             exportHeightPx: rawCrop.height,
             trimWidthMm: marginGeometryRef.current.trimWidthMm,
             trimHeightMm: marginGeometryRef.current.trimHeightMm,
             bleedMm: marginGeometryRef.current.preset.bleedMm,
           });
+          if (!primaryExportMeta) {
+            primaryExportMeta = rawExportSpec;
+          }
 
           const rawBlob = await withTimeout(
             canvas.toBlob({
               format: 'png',
-              multiplier: rawMultiplier,
+              multiplier: rawExportSpec.multiplier,
               quality: 1,
               left: rawCrop.left,
               top: rawCrop.top,
@@ -3602,7 +3718,7 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
-          const proofMultiplier = computeDynamicExportMultiplier({
+          const proofExportSpec = computeDynamicExportMultiplier({
             exportWidthPx: mockupCrop.width,
             exportHeightPx: mockupCrop.height,
             trimWidthMm: marginGeometryRef.current.trimWidthMm,
@@ -3613,7 +3729,7 @@ export default function CanvasEditor({
           const proofBlob = await withTimeout(
             canvas.toBlob({
               format: 'png',
-              multiplier: proofMultiplier,
+              multiplier: proofExportSpec.multiplier,
               quality: 1,
               left: mockupCrop.left,
               top: mockupCrop.top,
@@ -3692,18 +3808,21 @@ export default function CanvasEditor({
           canvas.requestRenderAll();
           canvas.renderAll();
 
-          const flatMultiplier = computeDynamicExportMultiplier({
+          const flatExportSpec = computeDynamicExportMultiplier({
             exportWidthPx: canvasWidthPx,
             exportHeightPx: canvasHeightPx,
             trimWidthMm: marginGeometryRef.current.trimWidthMm,
             trimHeightMm: marginGeometryRef.current.trimHeightMm,
             bleedMm: marginGeometryRef.current.preset.bleedMm,
           });
+          if (!primaryExportMeta) {
+            primaryExportMeta = flatExportSpec;
+          }
 
           const blob = await withTimeout(
             canvas.toBlob({
               format: 'png',
-              multiplier: flatMultiplier,
+              multiplier: flatExportSpec.multiplier,
               quality: 1,
               filter: (obj) => {
                 const tagged = obj as SchemaBoundObject;
@@ -3812,6 +3931,10 @@ export default function CanvasEditor({
       const primaryProofFileName = primaryExport.referenceProofFileName;
       const primaryJson =
         workingPages[0]?.fabricJson ?? serializeUserObjectsToJson(canvas);
+      const finalPreflightReport: PreflightReport = {
+        ...preflightReport,
+        exportMeta: primaryExportMeta,
+      };
       const cleanCanvasJson: Record<string, unknown> = {
         ...primaryJson,
         pages: workingPages.map((p) => ({
@@ -3830,13 +3953,30 @@ export default function CanvasEditor({
         trim_height_mm: marginGeometryRef.current.trimHeightMm,
         margin_preset: marginGeometryRef.current.preset.id,
         bleed_included: !marginGeometryRef.current.preset.bleedEqualsTrim,
+        ...(primaryExportMeta
+          ? {
+              effective_dpi: primaryExportMeta.effectiveDpi,
+              export_was_capped: primaryExportMeta.wasCapped,
+              export_multiplier: primaryExportMeta.multiplier,
+            }
+          : {}),
         preflight_warnings: [
-          ...preflightReport.emptyRequiredFields.map((f) => `Empty required: ${f}`),
-          ...(preflightReport.outOfSafeZoneCount > 0
-            ? [`${preflightReport.outOfSafeZoneCount} element(s) outside safe zone`]
+          ...finalPreflightReport.emptyRequiredFields.map((f) => `Empty required: ${f}`),
+          ...(finalPreflightReport.outOfSafeZoneCount > 0
+            ? [`${finalPreflightReport.outOfSafeZoneCount} element(s) outside safe zone`]
             : []),
-          ...preflightReport.lowDpiImages.map((i) => `Low DPI (${i.dpi}): ${i.label}`),
-          ...(preflightReport.bindingWarning ? [preflightReport.bindingWarning] : []),
+          ...finalPreflightReport.lowDpiImages.map((i) => `Low DPI (${i.dpi}): ${i.label}`),
+          ...(primaryExportMeta &&
+          (primaryExportMeta.wasCapped || primaryExportMeta.effectiveDpi < 300)
+            ? [
+                `Export DPI: ${primaryExportMeta.effectiveDpi} DPI${
+                  primaryExportMeta.wasCapped ? ' (capped)' : ''
+                }`,
+              ]
+            : []),
+          ...(finalPreflightReport.bindingWarning
+            ? [finalPreflightReport.bindingWarning]
+            : []),
         ],
         ...(shouldDualExport
           ? {
@@ -3888,7 +4028,7 @@ export default function CanvasEditor({
         canvas_json: cleanCanvasJson,
         exportedPages,
         shapeMask: dieCutShape,
-        preflight: preflightReport,
+        preflight: finalPreflightReport,
         hasBlankBack,
       });
     } catch (err) {
@@ -4652,7 +4792,13 @@ export default function CanvasEditor({
           ref={wrapperRef}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#F4F4F5]"
         >
-          <StudioHeader presetShortLabel={marginGeometry.preset.shortLabel} />
+          <StudioHeader
+            presetShortLabel={marginGeometry.preset.shortLabel}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={() => void handleUndo()}
+            onRedo={() => void handleRedo()}
+          />
 
           <StudioFormattingBar
             visible={hasSelection}
@@ -5886,7 +6032,7 @@ export default function CanvasEditor({
             >
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
-                Medium Quality ({item.dpi} DPI): {item.label}. 250+ DPI
+                Medium Quality ({item.dpi} DPI): {item.label}. 300+ DPI
                 recommended for crisp output.
               </span>
             </div>

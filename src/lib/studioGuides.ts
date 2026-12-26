@@ -29,10 +29,17 @@ import {
 const DESKTOP_MAX_EXPORT_PIXELS = 24_000_000;
 const MOBILE_MAX_EXPORT_PIXELS = 12_000_000;
 
+export interface DynamicExportMultiplierResult {
+  multiplier: number;
+  effectiveDpi: number;
+  wasCapped: boolean;
+}
+
 /**
  * Computes a dynamic Fabric.js export multiplier targeting 300 DPI from
  * physical trim + bleed dimensions in millimeters, capped to a safe
  * megapixel budget to avoid browser OOM on large-format / mobile exports.
+ * Returns the real effective DPI and whether the megapixel cap was hit.
  */
 export function computeDynamicExportMultiplier(params: {
   exportWidthPx: number;
@@ -42,7 +49,7 @@ export function computeDynamicExportMultiplier(params: {
   bleedMm: EdgeMarginsMm;
   minMultiplier?: number;
   isMobile?: boolean;
-}): number {
+}): DynamicExportMultiplierResult {
   const safeW = Math.max(1, params.exportWidthPx);
   const safeH = Math.max(1, params.exportHeightPx);
   const totalW = Math.max(1, params.trimWidthMm + params.bleedMm.left + params.bleedMm.right);
@@ -54,6 +61,7 @@ export function computeDynamicExportMultiplier(params: {
   const dpiMultiplier = Math.max(targetWidthPx / safeW, targetHeightPx / safeH);
   const baseFloor = params.minMultiplier ?? 3;
   let multiplier = Math.max(baseFloor, dpiMultiplier);
+  let wasCapped = false;
 
   const isMobileViewport =
     params.isMobile ??
@@ -65,9 +73,22 @@ export function computeDynamicExportMultiplier(params: {
   const estimatedPixels = safeW * multiplier * (safeH * multiplier);
   if (estimatedPixels > maxPixels) {
     multiplier = Math.sqrt(maxPixels / (safeW * safeH));
+    wasCapped = true;
   }
 
-  return Math.max(1, Math.round(multiplier * 100) / 100);
+  const finalMultiplier = Math.max(1, Math.round(multiplier * 100) / 100);
+  const effectiveDpi = Math.round(
+    Math.min(
+      (safeW * finalMultiplier) / (totalW / 25.4),
+      (safeH * finalMultiplier) / (totalH / 25.4)
+    )
+  );
+
+  return {
+    multiplier: finalMultiplier,
+    effectiveDpi,
+    wasCapped,
+  };
 }
 
 export type TaggedFabricObject = FabricObject & {

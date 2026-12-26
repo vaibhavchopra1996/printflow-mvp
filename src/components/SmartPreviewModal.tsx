@@ -18,6 +18,11 @@ export interface PreflightReport {
   lowDpiImages: Array<{ label: string; dpi: number }>;
   mediumDpiImages: Array<{ label: string; dpi: number }>;
   bindingWarning?: string | null;
+  exportMeta?: {
+    effectiveDpi: number;
+    wasCapped: boolean;
+    multiplier: number;
+  } | null;
 }
 
 interface SmartPreviewModalProps {
@@ -48,6 +53,7 @@ export default function SmartPreviewModal({
   initialApproved = false,
 }: SmartPreviewModalProps) {
   const [checked, setChecked] = useState(initialApproved);
+  const [lowDpiWaived, setLowDpiWaived] = useState(false);
   const [viewTab, setViewTab] = useState<'mockup' | 'flat'>('mockup');
   const [flatImgFailed, setFlatImgFailed] = useState(false);
 
@@ -74,12 +80,19 @@ export default function SmartPreviewModal({
 
   if (!open) return null;
 
+  const hasExportDpiWarning = Boolean(
+    preflight.exportMeta &&
+      (preflight.exportMeta.wasCapped || preflight.exportMeta.effectiveDpi < 300)
+  );
+  const requiresLowDpiWaiver = preflight.lowDpiImages.length > 0;
+
   const hasBlockersOrWarnings =
     preflight.emptyRequiredFields.length > 0 ||
     preflight.outOfSafeZoneCount > 0 ||
     preflight.lowDpiImages.length > 0 ||
     preflight.mediumDpiImages.length > 0 ||
-    Boolean(preflight.bindingWarning);
+    Boolean(preflight.bindingWarning) ||
+    hasExportDpiWarning;
 
   return (
     <div
@@ -271,11 +284,21 @@ export default function SmartPreviewModal({
                 >
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   <span>
-                    Medium Quality ({img.dpi} DPI): {img.label} (250+ DPI
+                    Medium Quality ({img.dpi} DPI): {img.label} (300+ DPI
                     recommended for sharp press results).
                   </span>
                 </li>
               ))}
+              {hasExportDpiWarning && preflight.exportMeta && (
+                <li className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    {preflight.exportMeta.wasCapped
+                      ? `Export capped to browser memory limit: effective resolution is ${preflight.exportMeta.effectiveDpi} DPI (${preflight.exportMeta.multiplier}×).`
+                      : `Effective export resolution is ${preflight.exportMeta.effectiveDpi} DPI (${preflight.exportMeta.multiplier}×) — below 300 DPI press target.`}
+                  </span>
+                </li>
+              )}
               {preflight.bindingWarning && (
                 <li className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-900">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
@@ -302,6 +325,21 @@ export default function SmartPreviewModal({
           <span>I have reviewed spelling, layout &amp; artwork</span>
         </label>
 
+        {requiresLowDpiWaiver && (
+          <label className="mt-2.5 flex cursor-pointer items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/70 p-3.5 text-xs font-semibold text-red-900">
+            <input
+              type="checkbox"
+              checked={lowDpiWaived}
+              onChange={(e) => setLowDpiWaived(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-red-300 text-red-600"
+            />
+            <span>
+              I acknowledge the low-resolution (&lt; 150 DPI) warning and accept
+              the risk of blurry output on press.
+            </span>
+          </label>
+        )}
+
         <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-4">
           <button
             type="button"
@@ -312,7 +350,7 @@ export default function SmartPreviewModal({
           </button>
           <button
             type="button"
-            disabled={!checked}
+            disabled={!checked || (requiresLowDpiWaiver && !lowDpiWaived)}
             onClick={onApprove}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >

@@ -31,6 +31,16 @@ export interface SignedUploadParams {
   contentType: string;
 }
 
+export async function readMagicBytesBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.slice(0, 16).arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
 /**
  * Signed URL uploader preserving the 20s AbortController timeout
  * and bounded transient retry logic for Dual-File 3x PNG export.
@@ -53,6 +63,7 @@ export async function uploadBlobViaSignedUrl(
   });
 
   const uploadTask = (async () => {
+    const magicBytesBase64 = await readMagicBytesBase64(params.blob);
     const signedRes = await fetch('/api/storage/signed-upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -63,6 +74,7 @@ export async function uploadBlobViaSignedUrl(
         fileName: params.fileName,
         fileSize: params.blob.size,
         contentType: params.contentType,
+        magicBytesBase64,
       }),
     });
 

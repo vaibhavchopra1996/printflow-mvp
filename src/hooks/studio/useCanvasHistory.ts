@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Canvas } from 'fabric';
 
-const MAX_HISTORY_STEPS = 40;
+const MAX_HISTORY_STEPS = 20;
 
 /**
  * Snapshot-based Undo/Redo history stack for Fabric canvas.

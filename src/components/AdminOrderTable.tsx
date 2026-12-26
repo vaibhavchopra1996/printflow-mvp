@@ -196,6 +196,8 @@ export default function AdminOrderTable({
                           trim_height_mm?: number;
                           margin_preset?: string;
                           bleed_included?: boolean;
+                          effective_dpi?: number;
+                          export_was_capped?: boolean;
                           preflight_warnings?: string[];
                           raw_artwork_url?: string;
                           raw_artwork_file_name?: string;
@@ -224,6 +226,12 @@ export default function AdminOrderTable({
                         const trimH = canvasMeta?.trim_height_mm ?? inferredTrim.heightMm;
                         const bleedIncluded =
                           canvasMeta?.bleed_included ?? canvasMeta?.margin_preset !== 'E';
+                        const effectiveDpi =
+                          typeof canvasMeta?.effective_dpi === 'number' &&
+                          Number.isFinite(canvasMeta.effective_dpi)
+                            ? Math.round(canvasMeta.effective_dpi)
+                            : null;
+                        const exportWasCapped = Boolean(canvasMeta?.export_was_capped);
                         const preflightWarnings =
                           item.preflight_warnings ?? canvasMeta?.preflight_warnings ?? [];
                         const needsManualPrepress =
@@ -290,6 +298,18 @@ export default function AdminOrderTable({
                                     ? `Multi-page (${exportedPages.length} pages)`
                                     : 'Single-sided'}
                                 </span>
+                                {effectiveDpi !== null && (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 ring-1 ${
+                                      effectiveDpi < 300 || exportWasCapped
+                                        ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                                        : 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                                    }`}
+                                  >
+                                    {effectiveDpi} DPI
+                                    {exportWasCapped ? ' (Capped)' : ''}
+                                  </span>
+                                )}
                                 {needsManualPrepress && (
                                   <span className="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-800 ring-1 ring-rose-200">
                                     Manual Prepress Review

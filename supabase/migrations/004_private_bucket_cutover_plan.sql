@@ -1,0 +1,38 @@
+-- ============================================================================
+-- AUDIT-02: Non-Breaking Private Bucket Cutover Plan for `print-designs`
+-- ============================================================================
+-- DO NOT run the destructive cutover statements until ALL live storefront
+-- views, admin job tickets, order history, and cart thumbnails consume
+-- signed read URLs via src/lib/supabase/storage.ts (`createSignedReadUrl`).
+--
+-- Pre-cutover checklist:
+--   1. Move public catalog assets (templates/, products/) to a separate public
+--      bucket (e.g., `print-templates`), OR sign their read URLs on SSR.
+--   2. Update `/admin` download actions and `/orders` thumbnails to request
+--      short-lived signed URLs using `createSignedReadUrl`.
+--   3. Verify zero direct `/storage/v1/object/public/print-designs/` URLs
+--      remain in active UI rendering paths.
+--   4. Only then uncomment and execute the SQL block below in Supabase SQL Editor.
+--
+-- BEGIN CUTOVER (COMMENTED OUT INTENTIONALLY — SAFE TO RUN AS NO-OP):
+-- UPDATE storage.buckets
+-- SET public = FALSE
+-- WHERE id = 'print-designs';
+--
+-- DROP POLICY IF EXISTS "Public read access for print-designs" ON storage.objects;
+--
+-- CREATE POLICY "Admins can read all print-designs objects"
+--   ON storage.objects FOR SELECT
+--   TO authenticated
+--   USING (bucket_id = 'print-designs' AND public.is_admin());
+--
+-- CREATE POLICY "Public read access for catalog template assets only"
+--   ON storage.objects FOR SELECT
+--   TO anon, authenticated
+--   USING (
+--     bucket_id = 'print-designs'
+--     AND (name LIKE 'templates/%' OR name LIKE 'products/%')
+--   );
+-- END CUTOVER
+
+SELECT 'AUDIT-02 private bucket cutover plan staged (no changes applied).' AS status;

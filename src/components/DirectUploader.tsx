@@ -16,6 +16,7 @@ import {
   checkCatalogueBindingRule,
 } from '@/config/compatibilityMatrix';
 import { inferTrimDimensionsMm } from '@/config/studioPresets';
+import { readMagicBytesBase64 } from '@/hooks/studio/useCanvasExport';
 import { createClient } from '@/lib/supabase/client';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
@@ -59,7 +60,10 @@ export default function DirectUploader({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [detectedPdfPages, setDetectedPdfPages] = useState<number | null>(null);
+  const [pdfDimensionWarning, setPdfDimensionWarning] = useState<string | null>(null);
   const [detectedImageDpi, setDetectedImageDpi] = useState<number | null>(null);
+  const [hasTransparency, setHasTransparency] = useState<boolean>(false);
+  const [isProbingImage, setIsProbingImage] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -96,7 +100,10 @@ export default function DirectUploader({
     setErrorMsg(null);
     setUploadedUrl(null);
     setDetectedPdfPages(null);
+    setPdfDimensionWarning(null);
     setDetectedImageDpi(null);
+    setHasTransparency(false);
+    setIsProbingImage(false);
 
     const ext = getFileExtension(file.name);
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -113,12 +120,45 @@ export default function DirectUploader({
       return;
     }
 
-    // AUDIT-05: Detect corrupt or password-encrypted PDFs gracefully via pdf-lib
+    // AUDIT-05: Detect corrupt/encrypted PDFs and compare TrimBox/MediaBox vs ordered trim size
     if (ext === '.pdf') {
       try {
         const buffer = await file.arrayBuffer();
         const pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: false });
         setDetectedPdfPages(pdfDoc.getPageCount());
+
+        const firstPage = pdfDoc.getPages()[0];
+        if (firstPage) {
+          const box = firstPage.getTrimBox() ?? firstPage.getMediaBox();
+          const pdfWidthMm = (box.width * 25.4) / 72;
+          const pdfHeightMm = (box.height * 25.4) / 72;
+          const trim = inferTrimDimensionsMm({
+            category: productCategory,
+            productSlug,
+            variantDimensions: variantLabel,
+          });
+          const pdfRatio = pdfWidthMm / Math.max(0.1, pdfHeightMm);
+          const trimRatio = trim.widthMm / Math.max(0.1, trim.heightMm);
+          const ratioDiff = Math.abs(pdfRatio - trimRatio) / Math.max(0.1, trimRatio);
+          const widthDiff = Math.abs(pdfWidthMm - trim.widthMm) / Math.max(0.1, trim.widthMm);
+          const heightDiff = Math.abs(pdfHeightMm - trim.heightMm) / Math.max(0.1, trim.heightMm);
+          // Allow rotated match (portrait vs landscape swapped) only if exact swap differs
+          const swappedRatio = 1 / Math.max(0.1, pdfRatio);
+          const swappedRatioDiff = Math.abs(swappedRatio - trimRatio) / Math.max(0.1, trimRatio);
+          if (ratioDiff > 0.1 && swappedRatioDiff > 0.1) {
+            setPdfDimensionWarning(
+              `PDF page aspect ratio (${pdfWidthMm.toFixed(0)}×${pdfHeightMm.toFixed(0)} mm) differs from ordered trim size (${trim.widthMm}×${trim.heightMm} mm). Artwork may be cropped or padded on press.`
+            );
+          } else if (widthDiff > 0.15 || heightDiff > 0.15) {
+            const swappedW = Math.abs(pdfHeightMm - trim.widthMm) / Math.max(0.1, trim.widthMm);
+            const swappedH = Math.abs(pdfWidthMm - trim.heightMm) / Math.max(0.1, trim.heightMm);
+            if (swappedW > 0.15 || swappedH > 0.15) {
+              setPdfDimensionWarning(
+                `PDF page size (${pdfWidthMm.toFixed(0)}×${pdfHeightMm.toFixed(0)} mm) does not match ordered trim size (${trim.widthMm}×${trim.heightMm} mm). Please verify bleed and scale before ordering.`
+              );
+            }
+          }
+        }
       } catch (pdfErr) {
         const msg = pdfErr instanceof Error ? pdfErr.message.toLowerCase() : '';
         if (msg.includes('encrypt') || msg.includes('password')) {
@@ -135,8 +175,9 @@ export default function DirectUploader({
       }
     }
 
-    // AUDIT-05: Check natural pixel dimensions against physical trim size (<150 DPI warning)
+    // AUDIT-05: Check natural pixel dimensions vs trim size & detect transparent PNG/WEBP backgrounds
     if (ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.webp') {
+      setIsProbingImage(true);
       const trim = inferTrimDimensionsMm({
         category: productCategory,
         productSlug,
@@ -149,9 +190,39 @@ export default function DirectUploader({
         const dpiY = img.naturalHeight / Math.max(0.1, trim.heightMm / 25.4);
         const effectiveDpi = Math.round(Math.min(dpiX, dpiY));
         setDetectedImageDpi(effectiveDpi);
+
+        if (ext === '.png' || ext === '.webp') {
+          try {
+            const maxSample = 256;
+            const scale = Math.min(1, maxSample / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const sampleCanvas = document.createElement('canvas');
+            sampleCanvas.width = w;
+            sampleCanvas.height = h;
+            const ctx = sampleCanvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, w, h);
+              const { data } = ctx.getImageData(0, 0, w, h);
+              let foundTransparent = false;
+              for (let i = 3; i < data.length; i += 4) {
+                if (data[i] < 250) {
+                  foundTransparent = true;
+                  break;
+                }
+              }
+              setHasTransparency(foundTransparent);
+            }
+          } catch {
+            // Ignore canvas tainting/probe errors
+          }
+        }
+
+        setIsProbingImage(false);
         URL.revokeObjectURL(probeUrl);
       };
       img.onerror = () => {
+        setIsProbingImage(false);
         URL.revokeObjectURL(probeUrl);
       };
       img.src = probeUrl;
@@ -196,6 +267,7 @@ export default function DirectUploader({
         (isCdrFile ? 'application/octet-stream' : 'application/octet-stream');
 
       const uploadFlow = (async () => {
+        const magicBytesBase64 = await readMagicBytesBase64(selectedFile);
         const signedRes = await fetch('/api/storage/signed-upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -206,6 +278,7 @@ export default function DirectUploader({
             fileName: selectedFile.name,
             fileSize: selectedFile.size,
             contentType,
+            magicBytesBase64,
           }),
         });
 
@@ -307,7 +380,7 @@ export default function DirectUploader({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.cdr,application/pdf,image/png,image/jpeg,image/webp"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.cdr"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
@@ -361,6 +434,10 @@ export default function DirectUploader({
                 setSelectedFile(null);
                 setUploadedUrl(null);
                 setErrorMsg(null);
+                setPdfDimensionWarning(null);
+                setDetectedImageDpi(null);
+                setHasTransparency(false);
+                setIsProbingImage(false);
               }}
               className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
             >
@@ -378,6 +455,23 @@ export default function DirectUploader({
                 this artwork may print blurry at the selected trim size. Upload a
                 higher-resolution file if possible.
               </span>
+            </div>
+          )}
+
+          {isImageFile && hasTransparency && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs font-medium text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Transparent background detected in this {fileExtension.toUpperCase()} file.
+                On standard paper prints, transparent areas will appear as white paper stock.
+              </span>
+            </div>
+          )}
+
+          {isPdfFile && pdfDimensionWarning && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>{pdfDimensionWarning}</span>
             </div>
           )}
 
@@ -512,10 +606,15 @@ export default function DirectUploader({
             <button
               type="button"
               onClick={handleUpload}
-              disabled={isUploading}
+              disabled={isUploading || isProbingImage}
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
             >
-              {isUploading ? (
+              {isProbingImage ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Checking Image DPI...</span>
+                </>
+              ) : isUploading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>Uploading File...</span>

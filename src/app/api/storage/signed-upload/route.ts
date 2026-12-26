@@ -138,7 +138,25 @@ export async function POST(request: Request) {
       );
     }
 
-    if (magicBytesBase64 && !hasValidMagicBytes(ext, magicBytesBase64)) {
+    const isCustomerUpload = folder === 'studio' || folder === 'uploads';
+    if (isCustomerUpload && ext !== '.cdr') {
+      if (!magicBytesBase64) {
+        return NextResponse.json(
+          {
+            error: `Missing file signature verification bytes for ${ext} upload.`,
+          },
+          { status: 400 }
+        );
+      }
+      if (!hasValidMagicBytes(ext, magicBytesBase64)) {
+        return NextResponse.json(
+          {
+            error: `File signature does not match the declared ${ext} format.`,
+          },
+          { status: 400 }
+        );
+      }
+    } else if (magicBytesBase64 && !hasValidMagicBytes(ext, magicBytesBase64)) {
       return NextResponse.json(
         {
           error: `File signature does not match the declared ${ext} format.`,
