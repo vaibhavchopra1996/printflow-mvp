@@ -9,7 +9,9 @@ import {
   Image as ImageIcon,
   Loader2,
 } from 'lucide-react';
+import { downloadGstInvoicePdf } from '@/lib/generateGstInvoicePdf';
 import { formatINR } from '@/lib/pricing';
+import { fetchSignedReadUrls, resolveStorageDisplayUrl } from '@/lib/storageUrls';
 import { inferTrimDimensionsMm } from '@/config/studioPresets';
 import { createClient } from '@/lib/supabase/client';
 import type { Order, OrderStatus } from '@/types/database';
@@ -38,13 +40,57 @@ export default function AdminOrderTable({
   onOrderUpdated,
 }: AdminOrderTableProps) {
   const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [signedUrlMap, setSignedUrlMap] = useState<Record<string, string>>({});
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [invoiceLoadingId, setInvoiceLoadingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setOrders(initialOrders);
   }, [initialOrders]);
+
+  useEffect(() => {
+    let active = true;
+    const allPaths: Array<string | null | undefined> = [];
+    for (const o of orders) {
+      for (const it of o.items ?? []) {
+        allPaths.push(
+          it.design_file_url,
+          it.print_file_url,
+          it.print_pdf_url,
+          it.raw_artwork_url,
+          it.reference_proof_url,
+          it.preview_thumbnail_url
+        );
+        if (Array.isArray(it.exported_pages)) {
+          for (const pg of it.exported_pages) {
+            allPaths.push(pg.url, pg.rawArtworkUrl, pg.referenceProofUrl);
+          }
+        }
+      }
+    }
+    void fetchSignedReadUrls(allPaths).then((map) => {
+      if (active) setSignedUrlMap(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [orders]);
+
+  async function handleDownloadInvoice(order: Order) {
+    setInvoiceLoadingId(order.id);
+    setErrorMsg(null);
+    try {
+      await downloadGstInvoicePdf(order);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to generate GST invoice PDF.'
+      );
+    } finally {
+      setInvoiceLoadingId(null);
+    }
+  }
 
   async function handleStatusChange(orderId: string, nextStatus: OrderStatus) {
     setErrorMsg(null);
@@ -86,9 +132,10 @@ export default function AdminOrderTable({
     fileName: string,
     key: string
   ) {
+    const resolvedUrl = resolveStorageDisplayUrl(url, signedUrlMap) ?? url;
     setDownloadingKey(key);
     try {
-      const response = await fetch(url);
+      const response = await fetch(resolvedUrl);
       if (!response.ok) {
         throw new Error('Direct fetch failed');
       }
@@ -103,7 +150,7 @@ export default function AdminOrderTable({
       URL.revokeObjectURL(objectUrl);
     } catch {
       const anchor = document.createElement('a');
-      anchor.href = url;
+      anchor.href = resolvedUrl;
       anchor.download = fileName;
       anchor.target = '_blank';
       anchor.rel = 'noopener noreferrer';
@@ -168,6 +215,23 @@ export default function AdminOrderTable({
                     >
                       {order.payment_status}
                     </span>
+                    {order.payment_status === 'paid' && (
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadInvoice(order)}
+                          disabled={invoiceLoadingId === order.id}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
+                        >
+                          {invoiceLoadingId === order.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <FileText className="h-3 w-3 text-blue-600" />
+                          )}
+                          <span>Download GST Invoice</span>
+                        </button>
+                      </div>
+                    )}
                   </td>
 
                   <td className="px-4 py-4">

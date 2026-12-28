@@ -188,10 +188,23 @@ export async function POST(request: Request) {
       data: { publicUrl },
     } = supabaseAdmin.storage.from('print-designs').getPublicUrl(storagePath);
 
+    // Optional short-lived signed read URL issued once at upload time for
+    // pre-checkout guest cart previews after private bucket cutover (AUDIT-02).
+    let signedReadUrl: string | null = null;
+    try {
+      const { data: signedRead } = await supabaseAdmin.storage
+        .from('print-designs')
+        .createSignedUrl(storagePath, 3600);
+      signedReadUrl = signedRead?.signedUrl ?? null;
+    } catch {
+      signedReadUrl = null;
+    }
+
     return NextResponse.json({
       path: data.path,
       token: data.token,
       publicUrl,
+      signedReadUrl,
     });
   } catch (err) {
     return NextResponse.json(

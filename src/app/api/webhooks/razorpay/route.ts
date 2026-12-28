@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { sendOrderConfirmationEmail } from '@/lib/sendOrderConfirmationEmail';
 import { createAdminClient } from '@/lib/supabase/server';
+import type { Order } from '@/types/database';
 
 interface RazorpayWebhookPayload {
   event?: string;
@@ -221,7 +223,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const { error: updateError } = await supabaseAdmin
+    const { data: transitionedOrder, error: updateError } = await supabaseAdmin
       .from('orders')
       .update({
         payment_status: 'paid',
@@ -229,7 +231,9 @@ export async function POST(req: Request) {
       })
       .eq('id', existingOrder.id)
       .neq('payment_status', 'paid')
-      .eq('order_status', 'received');
+      .eq('order_status', 'received')
+      .select('*')
+      .maybeSingle();
 
     if (updateError) {
       return NextResponse.json(
@@ -238,9 +242,19 @@ export async function POST(req: Request) {
       );
     }
 
+    // Strictly non-blocking confirmation email only on the first pending -> paid transition.
+    if (transitionedOrder) {
+      try {
+        await sendOrderConfirmationEmail(transitionedOrder as unknown as Order);
+      } catch {
+        // Never return HTTP 500 to Razorpay on email dispatch failures.
+      }
+    }
+
     return NextResponse.json({
       received: true,
-      updated: true,
+      updated: Boolean(transitionedOrder),
+      idempotent: !transitionedOrder,
       order_id: existingOrder.id,
       payment_status: 'paid',
     });

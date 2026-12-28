@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import ProductMockupFrame from '@/components/ProductMockupFrame';
 import { formatINR, roundCurrency } from '@/lib/pricing';
+import { resolveStorageDisplayUrl } from '@/lib/storageUrls';
 import { useCartStore } from '@/store/useCartStore';
 
 const MAX_CART_QTY = 100000;
@@ -200,6 +201,16 @@ export default function CartPage() {
                   item.product_category === 'Diary'
               );
 
+              const resolvedPreviewUrl = resolveStorageDisplayUrl(
+                item.preview_thumbnail_url
+              );
+              const resolvedPrintFileUrl =
+                resolveStorageDisplayUrl(
+                  item.print_file_url ?? item.design_file_url
+                ) ??
+                item.print_file_url ??
+                item.design_file_url;
+
               return (
                 <div
                   key={item.id}
@@ -207,10 +218,10 @@ export default function CartPage() {
                 >
                   {/* Category-Specific Mockup Thumbnail or File Badge */}
                   <div className="flex h-32 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:w-36">
-                    {item.preview_thumbnail_url ? (
+                    {resolvedPreviewUrl ? (
                       <ProductMockupFrame
                         category={item.product_category}
-                        imageUrl={item.preview_thumbnail_url}
+                        imageUrl={resolvedPreviewUrl}
                         alt={item.design_file_name}
                         exportedPages={exportedPages}
                         shapeMask={shapeMask}
@@ -256,7 +267,7 @@ export default function CartPage() {
                               : 'Direct Upload'}
                           </span>
                           <a
-                            href={item.print_file_url ?? item.design_file_url}
+                            href={resolvedPrintFileUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="max-w-[220px] truncate font-medium text-blue-600 underline"

@@ -7,13 +7,16 @@ import {
   CheckCircle2,
   Clock,
   FileCode2,
+  FileText,
   Loader2,
   Package,
   Printer,
   RefreshCw,
   Truck,
 } from 'lucide-react';
+import { downloadGstInvoicePdf } from '@/lib/generateGstInvoicePdf';
 import { formatINR } from '@/lib/pricing';
+import { fetchSignedReadUrls, resolveStorageDisplayUrl } from '@/lib/storageUrls';
 import { createClient } from '@/lib/supabase/client';
 import { useCartStore } from '@/store/useCartStore';
 import type { Order, OrderStatus, ProductWithVariants } from '@/types/database';
@@ -90,9 +93,11 @@ export default function OrdersPage() {
   const addItem = useCartStore((state) => state.addItem);
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [signedUrlMap, setSignedUrlMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [invoiceLoadingId, setInvoiceLoadingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -126,7 +131,25 @@ export default function OrdersPage() {
       if (error) {
         setErrorMsg(error.message);
       } else {
-        setOrders((data ?? []) as unknown as Order[]);
+        const fetchedOrders = (data ?? []) as unknown as Order[];
+        setOrders(fetchedOrders);
+        const allPaths: Array<string | null | undefined> = [];
+        for (const o of fetchedOrders) {
+          for (const it of o.items ?? []) {
+            allPaths.push(
+              it.design_file_url,
+              it.print_file_url,
+              it.print_pdf_url,
+              it.raw_artwork_url,
+              it.reference_proof_url,
+              it.preview_thumbnail_url
+            );
+          }
+        }
+        const map = await fetchSignedReadUrls(allPaths);
+        if (mounted) {
+          setSignedUrlMap(map);
+        }
       }
       setLoading(false);
     }
@@ -208,6 +231,20 @@ export default function OrdersPage() {
         err instanceof Error ? err.message : 'Unable to re-order items.'
       );
       setReorderingId(null);
+    }
+  }
+
+  async function handleDownloadInvoice(order: Order) {
+    setInvoiceLoadingId(order.id);
+    setErrorMsg(null);
+    try {
+      await downloadGstInvoicePdf(order);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to generate GST invoice PDF.'
+      );
+    } finally {
+      setInvoiceLoadingId(null);
     }
   }
 
@@ -318,19 +355,36 @@ export default function OrdersPage() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleReOrder(order)}
-                    disabled={reorderingId === order.id}
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
-                  >
-                    {reorderingId === order.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.payment_status === 'paid' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadInvoice(order)}
+                        disabled={invoiceLoadingId === order.id}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
+                      >
+                        {invoiceLoadingId === order.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <FileText className="h-3.5 w-3.5 text-blue-600" />
+                        )}
+                        <span>Download GST Invoice</span>
+                      </button>
                     )}
-                    <span>1-Click Re-Order</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReOrder(order)}
+                      disabled={reorderingId === order.id}
+                      className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-blue-600 disabled:opacity-60"
+                    >
+                      {reorderingId === order.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      <span>1-Click Re-Order</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* 4-Step Status Tracker */}
@@ -366,6 +420,19 @@ export default function OrdersPage() {
                     const isCdr = item.design_file_name
                       .toLowerCase()
                       .endsWith('.cdr');
+                    const resolvedPreview = resolveStorageDisplayUrl(
+                      item.preview_thumbnail_url,
+                      signedUrlMap
+                    );
+                    const resolvedFallback = resolveStorageDisplayUrl(
+                      item.reference_proof_url ??
+                        item.print_file_url ??
+                        item.design_file_url,
+                      signedUrlMap
+                    );
+                    const resolvedFileLink =
+                      resolveStorageDisplayUrl(item.design_file_url, signedUrlMap) ??
+                      item.design_file_url;
                     return (
                       <div
                         key={`${order.id}-${idx}`}
@@ -373,12 +440,8 @@ export default function OrdersPage() {
                       >
                         <div className="flex items-center gap-3">
                           <OrderItemThumb
-                            previewUrl={item.preview_thumbnail_url}
-                            fallbackUrl={
-                              item.reference_proof_url ??
-                              item.print_file_url ??
-                              item.design_file_url
-                            }
+                            previewUrl={resolvedPreview}
+                            fallbackUrl={resolvedFallback}
                             alt={item.design_file_name}
                           />
                           <div>
@@ -389,7 +452,7 @@ export default function OrdersPage() {
                               {item.variant_label} &middot; Qty: {item.quantity}
                             </div>
                             <a
-                              href={item.design_file_url}
+                              href={resolvedFileLink}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="mt-0.5 inline-block text-xs font-medium text-blue-600 underline"

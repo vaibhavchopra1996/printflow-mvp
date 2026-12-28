@@ -4796,6 +4796,7 @@ export default function CanvasEditor({
             presetShortLabel={marginGeometry.preset.shortLabel}
             canUndo={canUndo}
             canRedo={canRedo}
+            leftDrawerOpen={leftTab !== null}
             onUndo={() => void handleUndo()}
             onRedo={() => void handleRedo()}
           />

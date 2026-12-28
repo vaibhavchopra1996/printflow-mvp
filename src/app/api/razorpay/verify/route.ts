@@ -2,8 +2,9 @@ import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { calculatePricing, roundCurrency } from '@/lib/pricing';
+import { sendOrderConfirmationEmail } from '@/lib/sendOrderConfirmationEmail';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
-import type { OrderItem, ProductWithVariants } from '@/types/database';
+import type { Order, OrderItem, ProductWithVariants } from '@/types/database';
 
 const ShippingAddressSchema = z.object({
   full_name: z.string().min(2, 'Full name is required'),
@@ -360,6 +361,16 @@ export async function POST(request: Request) {
         { error: saveError?.message || 'Failed to save confirmed order.' },
         { status: 500 }
       );
+    }
+
+    // Strictly non-blocking confirmation email on first pending -> paid transition.
+    try {
+      await sendOrderConfirmationEmail(
+        savedOrder as unknown as Order,
+        shipping_address.email || user.email || null
+      );
+    } catch {
+      // Never block or fail payment verification on email errors.
     }
 
     return NextResponse.json({ order: savedOrder }, { status: pendingOrder ? 200 : 201 });

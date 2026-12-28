@@ -1,36 +1,10 @@
 import { createAdminClient } from '@/lib/supabase/server';
+import {
+  extractPrintDesignsPath,
+  PRINT_DESIGNS_BUCKET,
+} from '@/lib/storageUrls';
 
-const PRINT_DESIGNS_BUCKET = 'print-designs';
-const PUBLIC_PREFIX = `/storage/v1/object/public/${PRINT_DESIGNS_BUCKET}/`;
-const SIGNED_PREFIX = `/storage/v1/object/sign/${PRINT_DESIGNS_BUCKET}/`;
-
-/**
- * Extracts the storage object path inside the `print-designs` bucket
- * from either a Supabase public URL, signed URL, or raw relative path.
- */
-export function extractPrintDesignsPath(urlOrPath: string | null | undefined): string | null {
-  if (!urlOrPath || typeof urlOrPath !== 'string') return null;
-  const trimmed = urlOrPath.trim();
-  if (!trimmed) return null;
-
-  const publicIdx = trimmed.indexOf(PUBLIC_PREFIX);
-  if (publicIdx >= 0) {
-    const rest = trimmed.slice(publicIdx + PUBLIC_PREFIX.length).split('?')[0];
-    return decodeURIComponent(rest);
-  }
-
-  const signedIdx = trimmed.indexOf(SIGNED_PREFIX);
-  if (signedIdx >= 0) {
-    const rest = trimmed.slice(signedIdx + SIGNED_PREFIX.length).split('?')[0];
-    return decodeURIComponent(rest);
-  }
-
-  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-    return trimmed.replace(/^\/+/, '').split('?')[0];
-  }
-
-  return null;
-}
+export { extractPrintDesignsPath, PRINT_DESIGNS_BUCKET };
 
 /**
  * Non-breaking signed read URL helper for future private bucket cutover (AUDIT-02).

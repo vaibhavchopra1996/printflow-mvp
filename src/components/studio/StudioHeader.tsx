@@ -9,6 +9,7 @@ export interface StudioHeaderProps {
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  leftDrawerOpen?: boolean;
 }
 
 /**
@@ -21,9 +22,14 @@ export default function StudioHeader({
   canRedo = false,
   onUndo,
   onRedo,
+  leftDrawerOpen = false,
 }: StudioHeaderProps) {
   return (
-    <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex flex-wrap items-center justify-end gap-1.5">
+    <div
+      className={`pointer-events-none absolute right-3 top-3 flex flex-wrap items-center justify-end gap-1.5 transition-[left] duration-150 ${
+        leftDrawerOpen ? 'left-3 z-20 lg:left-[308px]' : 'left-3 z-30'
+      }`}
+    >
       {(onUndo || onRedo) && (
         <div className="pointer-events-auto mr-auto inline-flex items-center gap-0.5 rounded-full border border-zinc-200 bg-white/95 p-0.5 shadow-sm backdrop-blur-sm">
           <button
