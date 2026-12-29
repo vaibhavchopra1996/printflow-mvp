@@ -1,7 +1,7 @@
 {
   "crons": [
     {
-      "path": "/api/cron/cleanup-storage",
+      "path": "/api/cron/cleanup-storage?dryRun=false",
       "schedule": "0 3 * * *"
     }
   ]
