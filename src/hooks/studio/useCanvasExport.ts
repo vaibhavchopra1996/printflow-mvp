@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
+import { requestPostUploadSignedReadUrl } from '@/lib/storageUrls';
 import { MAX_UPLOAD_RETRIES, UPLOAD_TIMEOUT_MS } from '@/components/studio/studioTypes';
 
 /**
@@ -96,7 +97,13 @@ export async function uploadBlobViaSignedUrl(
       throw uploadError;
     }
 
-    return signedData.publicUrl as string;
+    const signedReadUrl = await requestPostUploadSignedReadUrl(
+      signedData.path,
+      signedData.readSignToken,
+      controller.signal
+    );
+
+    return (signedReadUrl || signedData.publicUrl) as string;
   })();
 
   try {

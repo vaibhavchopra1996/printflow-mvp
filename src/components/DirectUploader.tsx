@@ -18,6 +18,7 @@ import {
 import { inferTrimDimensionsMm } from '@/config/studioPresets';
 import { readMagicBytesBase64 } from '@/hooks/studio/useCanvasExport';
 import { createClient } from '@/lib/supabase/client';
+import { requestPostUploadSignedReadUrl } from '@/lib/storageUrls';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 20000;
@@ -299,7 +300,13 @@ export default function DirectUploader({
           throw uploadError;
         }
 
-        return signedData.publicUrl as string;
+        const signedReadUrl = await requestPostUploadSignedReadUrl(
+          signedData.path,
+          signedData.readSignToken,
+          controller.signal
+        );
+
+        return (signedReadUrl || signedData.publicUrl) as string;
       })();
 
       const publicUrl = await Promise.race([uploadFlow, timeoutPromise]);

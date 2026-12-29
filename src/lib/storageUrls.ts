@@ -108,3 +108,31 @@ export async function fetchSignedReadUrls(
 
   return result;
 }
+
+/**
+ * Exchanges a short-lived HMAC capability token from `/api/storage/signed-upload`
+ * for a 1-hour signed read URL *after* `uploadToSignedUrl()` has completed.
+ * Non-fatal: returns null if signing fails so callers can safely fall back.
+ */
+export async function requestPostUploadSignedReadUrl(
+  path: string,
+  readSignToken: string | null | undefined,
+  signal?: AbortSignal
+): Promise<string | null> {
+  if (!path || !readSignToken) return null;
+  try {
+    const res = await fetch('/api/storage/signed-upload/sign-read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ path, readSignToken }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { signedReadUrl?: string | null };
+    return typeof data?.signedReadUrl === 'string' && data.signedReadUrl.length > 0
+      ? data.signedReadUrl
+      : null;
+  } catch {
+    return null;
+  }
+}

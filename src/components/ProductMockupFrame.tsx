@@ -122,16 +122,21 @@ export default function ProductMockupFrame({
         }`}
       >
         <div
-          className="relative overflow-hidden rounded bg-white shadow-[0_14px_26px_-10px_rgba(15,23,42,0.4)]"
+          className="relative w-full overflow-hidden rounded bg-white shadow-[0_14px_26px_-10px_rgba(15,23,42,0.4)]"
           style={{
             maxWidth: isSm ? '92%' : '420px',
             transform: 'perspective(900px) rotateX(6deg)',
+            backfaceVisibility: 'hidden',
           }}
         >
           <img
             src={displayUrl}
             alt={alt}
-            className={isSm ? smImgClass : lgImgClass}
+            className={
+              isSm
+                ? 'block max-h-[86px] w-full object-contain'
+                : 'block max-h-[348px] w-full object-contain'
+            }
           />
           {/* Subtle 3D fold crease shading */}
           <div className="pointer-events-none absolute inset-y-0 left-1/3 w-3 -translate-x-1/2 bg-gradient-to-r from-transparent via-slate-900/15 to-transparent" />

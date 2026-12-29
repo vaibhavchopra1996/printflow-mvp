@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
+import { createPostUploadSignToken } from '@/lib/supabase/signedReadToken';
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.cdr']);
@@ -188,23 +189,25 @@ export async function POST(request: Request) {
       data: { publicUrl },
     } = supabaseAdmin.storage.from('print-designs').getPublicUrl(storagePath);
 
-    // Optional short-lived signed read URL issued once at upload time for
-    // pre-checkout guest cart previews after private bucket cutover (AUDIT-02).
-    let signedReadUrl: string | null = null;
-    try {
-      const { data: signedRead } = await supabaseAdmin.storage
-        .from('print-designs')
-        .createSignedUrl(storagePath, 3600);
-      signedReadUrl = signedRead?.signedUrl ?? null;
-    } catch {
-      signedReadUrl = null;
+    // Do NOT call createSignedUrl() before the object is uploaded (always returns null).
+    // Instead, issue a short-lived HMAC-SHA256 capability token bound to this exact
+    // studio/ or uploads/ path so the client can exchange it for a signed read URL
+    // immediately after uploadToSignedUrl() succeeds (AUDIT-02 / GOLIVE-02).
+    let readSignToken: string | null = null;
+    if (isCustomerUpload) {
+      try {
+        readSignToken = createPostUploadSignToken(storagePath);
+      } catch {
+        readSignToken = null;
+      }
     }
 
     return NextResponse.json({
       path: data.path,
       token: data.token,
       publicUrl,
-      signedReadUrl,
+      signedReadUrl: null,
+      readSignToken,
     });
   } catch (err) {
     return NextResponse.json(
