@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Suspense } from 'react';
 import { Inter } from 'next/font/google';
 import Link from 'next/link';
@@ -24,6 +24,10 @@ const inter = Inter({ subsets: ['latin'] });
 export const metadata: Metadata = {
   title: seoTitle,
   description: tagline,
+};
+
+export const viewport: Viewport = {
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({

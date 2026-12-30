@@ -1,10 +1,20 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import Razorpay from 'razorpay';
 import { z } from 'zod';
-import { calculatePricing, roundCurrency } from '@/lib/pricing';
+import { calculatePricing, roundCurrency, sortQuantitySlabs } from '@/lib/pricing';
 import { sendOrderConfirmationEmail } from '@/lib/sendOrderConfirmationEmail';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
+import {
+  createNullableOptionalArtworkUrlSchema,
+  createOptionalArtworkUrlSchema,
+  createRequiredArtworkUrlSchema,
+} from '@/lib/urlOriginGuard';
 import type { Order, OrderItem, ProductWithVariants } from '@/types/database';
+
+const RequiredArtworkUrlSchema = createRequiredArtworkUrlSchema();
+const OptionalArtworkUrlSchema = createOptionalArtworkUrlSchema();
+const NullableOptionalArtworkUrlSchema = createNullableOptionalArtworkUrlSchema();
 
 const ShippingAddressSchema = z.object({
   full_name: z.string().min(2, 'Full name is required'),
@@ -21,11 +31,11 @@ const ShippingAddressSchema = z.object({
 const ExportedPageSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
-  url: z.string().url(),
+  url: RequiredArtworkUrlSchema,
   fileName: z.string().optional(),
-  rawArtworkUrl: z.string().url().optional(),
+  rawArtworkUrl: OptionalArtworkUrlSchema,
   rawArtworkFileName: z.string().optional(),
-  referenceProofUrl: z.string().url().optional(),
+  referenceProofUrl: OptionalArtworkUrlSchema,
   referenceProofFileName: z.string().optional(),
 });
 
@@ -33,12 +43,12 @@ const CartItemSchema = z.object({
   product_id: z.string().uuid(),
   variant_id: z.string().min(1),
   quantity: z.number().int().min(1).max(100000),
-  design_file_url: z.string().url(),
-  print_file_url: z.string().url().optional(),
-  print_pdf_url: z.string().url().nullable().optional(),
-  raw_artwork_url: z.string().url().nullable().optional(),
+  design_file_url: RequiredArtworkUrlSchema,
+  print_file_url: OptionalArtworkUrlSchema,
+  print_pdf_url: NullableOptionalArtworkUrlSchema,
+  raw_artwork_url: NullableOptionalArtworkUrlSchema,
   raw_artwork_file_name: z.string().nullable().optional(),
-  reference_proof_url: z.string().url().nullable().optional(),
+  reference_proof_url: NullableOptionalArtworkUrlSchema,
   reference_proof_file_name: z.string().nullable().optional(),
   exported_pages: z.array(ExportedPageSchema).nullable().optional(),
   manual_prepress_review: z.boolean().optional(),
@@ -138,7 +148,8 @@ export async function POST(request: Request) {
     const { data: productsData, error: productsError } = await supabaseAdmin
       .from('products')
       .select('*, product_variants(*)')
-      .in('id', productIds);
+      .in('id', productIds)
+      .eq('is_active', true);
 
     if (productsError || !productsData) {
       return NextResponse.json(
@@ -160,7 +171,7 @@ export async function POST(request: Request) {
       const product = productMap.get(reqItem.product_id);
       if (!product) {
         return NextResponse.json(
-          { error: `Product ${reqItem.product_id} not found.` },
+          { error: `Product ${reqItem.product_id} is unavailable.` },
           { status: 400 }
         );
       }
@@ -170,6 +181,28 @@ export async function POST(request: Request) {
           ? null
           : product.product_variants.find((v) => v.id === reqItem.variant_id) ??
             null;
+
+      if (
+        reqItem.variant_id !== 'default' &&
+        (!variant || !variant.is_available)
+      ) {
+        return NextResponse.json(
+          {
+            error: `Selected variant for ${product.name} is no longer available.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const minSlabQty = sortQuantitySlabs(product.quantity_slabs)[0]?.qty ?? 1;
+      if (reqItem.quantity < minSlabQty || reqItem.quantity > 100000) {
+        return NextResponse.json(
+          {
+            error: `Quantity for ${product.name} must be between ${minSlabQty} and 100000.`,
+          },
+          { status: 400 }
+        );
+      }
 
       const pricing = calculatePricing({
         baseUnitPrice: Number(product.base_unit_price),
@@ -315,62 +348,158 @@ export async function POST(request: Request) {
         }
       : null;
 
-    const { data: savedOrder, error: saveError } = pendingOrder
-      ? await supabaseAdmin
+    let savedOrder: Order | null = null;
+    let transitionedToPaid = false;
+
+    if (pendingOrder) {
+      // Atomic conditional transition prevents webhook-vs-verify status regression
+      // and duplicate confirmation emails.
+      const { data: updatedOrder, error: updateError } = await supabaseAdmin
+        .from('orders')
+        .update({
+          user_id: user.id,
+          customer_name: shipping_address.full_name,
+          customer_phone: shipping_address.phone,
+          shipping_address,
+          items: verifiedItems,
+          canvas_json: canvasSnapshot,
+          subtotal: totalSubtotal,
+          gst_amount: totalGst,
+          total_amount: totalAmount,
+          razorpay_payment_id,
+          payment_status: 'paid',
+          order_status: 'received',
+        })
+        .eq('id', pendingOrder.id)
+        .neq('payment_status', 'paid')
+        .eq('order_status', 'received')
+        .select('*')
+        .maybeSingle();
+
+      if (updateError) {
+        return NextResponse.json(
+          { error: updateError.message || 'Failed to update confirmed order.' },
+          { status: 500 }
+        );
+      }
+
+      if (updatedOrder) {
+        savedOrder = updatedOrder as unknown as Order;
+        transitionedToPaid = true;
+      } else {
+        // Concurrent webhook or earlier verify already transitioned this order.
+        const { data: latestOrder, error: latestError } = await supabaseAdmin
           .from('orders')
-          .update({
-            user_id: user.id,
-            customer_name: shipping_address.full_name,
-            customer_phone: shipping_address.phone,
-            shipping_address,
-            items: verifiedItems,
-            canvas_json: canvasSnapshot,
-            subtotal: totalSubtotal,
-            gst_amount: totalGst,
-            total_amount: totalAmount,
-            razorpay_payment_id,
-            payment_status: 'paid',
-            order_status: 'received',
-          })
+          .select('*')
           .eq('id', pendingOrder.id)
-          .select('*')
-          .single()
-      : await supabaseAdmin
-          .from('orders')
-          .insert({
-            order_number: orderNumber,
-            user_id: user.id,
-            customer_name: shipping_address.full_name,
-            customer_phone: shipping_address.phone,
-            shipping_address,
-            items: verifiedItems,
-            canvas_json: canvasSnapshot,
-            subtotal: totalSubtotal,
-            gst_amount: totalGst,
-            total_amount: totalAmount,
-            razorpay_order_id,
-            razorpay_payment_id,
-            payment_status: 'paid',
-            order_status: 'received',
-          })
-          .select('*')
           .single();
 
-    if (saveError || !savedOrder) {
+        if (latestError || !latestOrder) {
+          return NextResponse.json(
+            { error: latestError?.message || 'Failed to fetch existing order.' },
+            { status: 500 }
+          );
+        }
+
+        return NextResponse.json(
+          { order: latestOrder, idempotent: true },
+          { status: 200 }
+        );
+      }
+    } else {
+      // Fallback insert when no pending row exists: verify captured payment amount
+      // directly against Razorpay before persisting a paid order.
+      const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!keyId) {
+        return NextResponse.json(
+          { error: 'Missing NEXT_PUBLIC_RAZORPAY_KEY_ID environment variable.' },
+          { status: 500 }
+        );
+      }
+
+      const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+      const fetchedPayment = await razorpay.payments.fetch(razorpay_payment_id);
+      const paidAmountPaise = Number(fetchedPayment.amount);
+      const paidCurrency = String(fetchedPayment.currency ?? '');
+
+      if (
+        paidCurrency !== 'INR' ||
+        paidAmountPaise !== expectedAmountPaise ||
+        (fetchedPayment.order_id && fetchedPayment.order_id !== razorpay_order_id)
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              'Payment amount mismatch: Razorpay payment does not match server-computed order total.',
+          },
+          { status: 400 }
+        );
+      }
+
+      const { data: insertedOrder, error: insertError } = await supabaseAdmin
+        .from('orders')
+        .insert({
+          order_number: orderNumber,
+          user_id: user.id,
+          customer_name: shipping_address.full_name,
+          customer_phone: shipping_address.phone,
+          shipping_address,
+          items: verifiedItems,
+          canvas_json: canvasSnapshot,
+          subtotal: totalSubtotal,
+          gst_amount: totalGst,
+          total_amount: totalAmount,
+          razorpay_order_id,
+          razorpay_payment_id,
+          payment_status: 'paid',
+          order_status: 'received',
+        })
+        .select('*')
+        .single();
+
+      if (insertError) {
+        if (insertError.code === '23505') {
+          const { data: existingOrder, error: existingError } =
+            await supabaseAdmin
+              .from('orders')
+              .select('*')
+              .eq('razorpay_order_id', razorpay_order_id)
+              .maybeSingle();
+
+          if (!existingError && existingOrder) {
+            return NextResponse.json(
+              { order: existingOrder, idempotent: true },
+              { status: 200 }
+            );
+          }
+        }
+        return NextResponse.json(
+          { error: insertError.message || 'Failed to save confirmed order.' },
+          { status: 500 }
+        );
+      }
+
+      savedOrder = insertedOrder as unknown as Order;
+      transitionedToPaid = true;
+    }
+
+    if (!savedOrder) {
       return NextResponse.json(
-        { error: saveError?.message || 'Failed to save confirmed order.' },
+        { error: 'Failed to save confirmed order.' },
         { status: 500 }
       );
     }
 
-    // Strictly non-blocking confirmation email on first pending -> paid transition.
-    try {
-      await sendOrderConfirmationEmail(
-        savedOrder as unknown as Order,
-        shipping_address.email || user.email || null
-      );
-    } catch {
-      // Never block or fail payment verification on email errors.
+    // Strictly non-blocking confirmation email only on first transition to paid.
+    if (transitionedToPaid) {
+      try {
+        await sendOrderConfirmationEmail(
+          savedOrder,
+          shipping_address.email || user.email || null
+        );
+      } catch {
+        // Never block or fail payment verification on email errors.
+      }
     }
 
     return NextResponse.json({ order: savedOrder }, { status: pendingOrder ? 200 : 201 });

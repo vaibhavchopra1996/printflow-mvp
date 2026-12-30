@@ -113,7 +113,7 @@ export default function StudioMobileDock({
     return (
       <nav
         aria-label="Mobile Studio Dock"
-        className="relative z-40 flex h-16 shrink-0 items-center justify-between gap-1 border-t border-white/10 bg-[#090D16] px-2 text-white lg:hidden"
+        className="relative z-40 flex min-h-16 shrink-0 items-center justify-between gap-1 border-t border-white/10 bg-[#090D16] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-white lg:hidden"
       >
         {DOCK_TABS.map(({ id, label, Icon }) => {
           const active = leftTab === id;
@@ -149,7 +149,7 @@ export default function StudioMobileDock({
       <div
         role="toolbar"
         aria-label="Mobile text formatting sheet"
-        className="relative z-40 shrink-0 space-y-2 border-t border-zinc-200 bg-white px-3 py-2.5 shadow-[0_-6px_20px_rgba(9,13,22,0.1)] lg:hidden"
+        className="relative z-40 shrink-0 space-y-2 border-t border-zinc-200 bg-white px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(9,13,22,0.1)] lg:hidden"
       >
         {/* Row 1: Color swatches + Font picker trigger + Done */}
         <div className="flex items-center justify-between gap-2">
@@ -359,7 +359,7 @@ export default function StudioMobileDock({
     <div
       role="toolbar"
       aria-label="Mobile image editing bar"
-      className="relative z-40 flex h-16 shrink-0 items-center gap-2 overflow-x-auto border-t border-zinc-200 bg-white px-3 shadow-[0_-6px_20px_rgba(9,13,22,0.1)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden"
+      className="relative z-40 flex min-h-16 shrink-0 items-center gap-2 overflow-x-auto border-t border-zinc-200 bg-white px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(9,13,22,0.1)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden"
     >
       <button
         type="button"

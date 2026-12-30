@@ -567,7 +567,7 @@ export default function StudioWorkspace({
             className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:inline-flex"
           >
             <Eye className="h-3.5 w-3.5" />
-            <span>Preview</span>
+            <span>Summary</span>
           </button>
 
           <button

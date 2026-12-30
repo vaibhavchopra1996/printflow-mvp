@@ -387,16 +387,16 @@ export default function CartPage() {
                             <Plus className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs tabular-nums text-slate-500">
                           @ {formatINR(item.unit_rate)}/pc
                         </span>
                       </div>
 
                       <div className="text-right">
-                        <div className="text-sm font-extrabold text-slate-900">
+                        <div className="text-sm font-extrabold tabular-nums text-slate-900">
                           {formatINR(item.subtotal)}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] tabular-nums text-slate-500">
                           + {formatINR(item.gst_amount)} GST (18%)
                         </div>
                       </div>
@@ -423,13 +423,13 @@ export default function CartPage() {
               <div className="mt-4 space-y-2.5 text-sm">
                 <div className="flex justify-between text-slate-600">
                   <span>Items ({items.length})</span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold tabular-nums text-slate-900">
                     {formatINR(summary.subtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span>GST (18%)</span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold tabular-nums text-slate-900">
                     {formatINR(summary.gstAmount)}
                   </span>
                 </div>
@@ -441,7 +441,7 @@ export default function CartPage() {
                 <div className="border-t border-slate-200 pt-3">
                   <div className="flex items-center justify-between text-base font-extrabold text-slate-900">
                     <span>Grand Total</span>
-                    <span>{formatINR(summary.totalAmount)}</span>
+                    <span className="tabular-nums">{formatINR(summary.totalAmount)}</span>
                   </div>
                 </div>
               </div>
