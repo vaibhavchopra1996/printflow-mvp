@@ -17,6 +17,7 @@ export const tagline =
   'Commercial offset and digital web-to-print studio delivering calibrated visiting cards, brochures, packaging cartons, calendars, and corporate stationery with All India Delivery.';
 export const address =
   'Industrial Printing Hub, Phase II, Naraina Press Corridor, New Delhi 110028';
+// GOLIVE-06: Placeholder phone number — swap with Vishal's official press desk number before launch.
 export const phone = '+91 98110 00000';
 export const supportEmail = 'support@printflow.in';
 export const copyrightText = 'PrintFlow Commercial Press. All rights reserved.';

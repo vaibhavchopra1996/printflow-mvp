@@ -51,6 +51,8 @@ const BROCHURE_SIZES: { value: BrochureSizeOption; label: string; dims: string }
 export interface ActivePdpSpecs {
   variantId: string;
   quantity: number;
+  unitRate: number;
+  totalAmount: number;
   sizeTag: string | null;
   foldTag: string | null;
   shapeTag: string | null;
@@ -58,6 +60,7 @@ export interface ActivePdpSpecs {
   brochureFold: BrochureFoldType;
   brochureSize: BrochureSizeOption;
   dieCutShape: DieCutShapeType;
+  isReady: boolean;
 }
 
 interface ProductConfiguratorProps {
@@ -93,6 +96,11 @@ export default function ProductConfigurator({
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     availableVariants[0]?.id ?? ''
   );
+  const [gsm, setGsm] = useState<string>(availableVariants[0]?.paper_gsm ?? '');
+  const [surfaceFinish, setSurfaceFinish] = useState<string>(
+    availableVariants[0]?.finish ?? ''
+  );
+  const [gsmFallbackNotice, setGsmFallbackNotice] = useState<string | null>(null);
   const [quantity, setQuantity] = useState<number>(minSlabQty);
   const [qtyInput, setQtyInput] = useState<string>(String(minSlabQty));
 
@@ -140,34 +148,68 @@ export default function ProductConfigurator({
     return Array.from(new Set(availableVariants.map((v) => v.finish)));
   }, [availableVariants]);
 
-  function handleSelectPaperGsm(gsm: string) {
-    if (!selectedVariant) {
-      const match = availableVariants.find((v) => v.paper_gsm === gsm);
-      if (match) setSelectedVariantId(match.id);
-      return;
-    }
-
-    const exactMatch = availableVariants.find(
-      (v) => v.paper_gsm === gsm && v.finish === selectedVariant.finish
-    );
-    const fallbackMatch = availableVariants.find((v) => v.paper_gsm === gsm);
-    const next = exactMatch ?? fallbackMatch;
-    if (next) setSelectedVariantId(next.id);
+  function parseGsmNumber(label: string): number {
+    const match = label.match(/\d+(\.\d+)?/);
+    return match ? parseFloat(match[0]) : NaN;
   }
 
-  function handleSelectFinish(finish: string) {
-    if (!selectedVariant) {
-      const match = availableVariants.find((v) => v.finish === finish);
-      if (match) setSelectedVariantId(match.id);
+  function findNearestGsmVariant(
+    candidates: ProductVariant[],
+    targetGsm: string
+  ): ProductVariant | null {
+    if (candidates.length === 0) return null;
+    const targetNum = parseGsmNumber(targetGsm);
+    if (!Number.isFinite(targetNum)) return candidates[0];
+    return candidates.reduce((best, candidate) => {
+      const bestDiff = Math.abs(parseGsmNumber(best.paper_gsm) - targetNum);
+      const candDiff = Math.abs(parseGsmNumber(candidate.paper_gsm) - targetNum);
+      if (!Number.isFinite(bestDiff)) return candidate;
+      if (!Number.isFinite(candDiff)) return best;
+      return candDiff < bestDiff ? candidate : best;
+    });
+  }
+
+  function handleSelectPaperGsm(nextGsm: string) {
+    setGsm(nextGsm);
+    setGsmFallbackNotice(null);
+
+    const exactMatch = availableVariants.find(
+      (v) => v.paper_gsm === nextGsm && v.finish === surfaceFinish
+    );
+    const fallbackMatch = availableVariants.find((v) => v.paper_gsm === nextGsm);
+    const next = exactMatch ?? fallbackMatch;
+    if (next) {
+      setSelectedVariantId(next.id);
+      if (!exactMatch) {
+        setSurfaceFinish(next.finish);
+      }
+    }
+  }
+
+  function handleSelectFinish(nextFinish: string) {
+    setSurfaceFinish(nextFinish);
+
+    const exactMatch = availableVariants.find(
+      (v) => v.finish === nextFinish && v.paper_gsm === gsm
+    );
+    if (exactMatch) {
+      setSelectedVariantId(exactMatch.id);
+      setGsmFallbackNotice(null);
       return;
     }
 
-    const exactMatch = availableVariants.find(
-      (v) => v.finish === finish && v.paper_gsm === selectedVariant.paper_gsm
-    );
-    const fallbackMatch = availableVariants.find((v) => v.finish === finish);
-    const next = exactMatch ?? fallbackMatch;
-    if (next) setSelectedVariantId(next.id);
+    const candidates = availableVariants.filter((v) => v.finish === nextFinish);
+    const nearest = findNearestGsmVariant(candidates, gsm);
+    if (nearest) {
+      const prevGsm = gsm;
+      setSelectedVariantId(nearest.id);
+      setGsm(nearest.paper_gsm);
+      if (prevGsm && prevGsm !== nearest.paper_gsm) {
+        setGsmFallbackNotice(
+          `Switched stock from ${prevGsm} to ${nearest.paper_gsm} for ${nextFinish}.`
+        );
+      }
+    }
   }
 
   function handleSelectQuantityPreset(nextQty: number) {
@@ -267,25 +309,30 @@ export default function ProductConfigurator({
     onActiveSpecsChange?.({
       variantId: selectedVariant?.id ?? '',
       quantity: pricing.quantity,
+      unitRate: pricing.unitRate,
+      totalAmount: pricing.totalAmount,
       sizeTag: isBrochure ? brochureSize : selectedVariant?.dimensions ?? null,
       foldTag: isBrochure ? brochureFold : null,
       shapeTag: isStickers ? dieCutShape : null,
-      materialTag: selectedVariant?.paper_gsm ?? null,
+      materialTag: gsm || selectedVariant?.paper_gsm || null,
       brochureFold,
       brochureSize,
       dieCutShape,
+      isReady: availableVariants.length === 0 || Boolean(selectedVariant),
     });
   }, [
+    availableVariants.length,
     brochureFold,
     brochureSize,
     dieCutShape,
+    gsm,
     isBrochure,
     isStickers,
     onActiveSpecsChange,
     pricing.quantity,
-    selectedVariant?.dimensions,
-    selectedVariant?.id,
-    selectedVariant?.paper_gsm,
+    pricing.totalAmount,
+    pricing.unitRate,
+    selectedVariant,
   ]);
 
   const bestValueSlabQty = useMemo(() => {
@@ -295,6 +342,20 @@ export default function ProductConfigurator({
       s.discount_pct >= best.discount_pct ? s : best
     ).qty;
   }, [sortedSlabs]);
+
+  const hasVariants = availableVariants.length > 0;
+  let stepCounter = 0;
+  const nextStep = () => {
+    stepCounter += 1;
+    return stepCounter;
+  };
+  const gsmStepNum = hasVariants ? nextStep() : 0;
+  const finishStepNum = hasVariants ? nextStep() : 0;
+  const exactSpecStepNum = hasVariants ? nextStep() : 0;
+  const brochureStepNum = isBrochure ? nextStep() : 0;
+  const stickerStepNum = isStickers ? nextStep() : 0;
+  const catalogueStepNum = isCatalogue ? nextStep() : 0;
+  const qtyStepNum = nextStep();
 
   return (
     <div className="space-y-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_8px_30px_-12px_rgba(9,13,22,0.08)]">
@@ -319,21 +380,21 @@ export default function ProductConfigurator({
           <div>
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                1. Material / Paper GSM
+                {gsmStepNum}. Material / Paper GSM
               </label>
               <span className="text-xs font-medium text-slate-500">
-                {selectedVariant?.paper_gsm}
+                {gsm || selectedVariant?.paper_gsm}
               </span>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-2">
-              {uniquePaperGsms.map((gsm) => {
-                const isSelected = selectedVariant?.paper_gsm === gsm;
+              {uniquePaperGsms.map((gsmOption) => {
+                const isSelected = gsm === gsmOption;
                 return (
                   <button
-                    key={gsm}
+                    key={gsmOption}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => handleSelectPaperGsm(gsm)}
+                    onClick={() => handleSelectPaperGsm(gsmOption)}
                     className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isSelected
                         ? 'border-blue-700 bg-blue-50/40 text-blue-700 shadow-[0_4px_14px_-6px_rgba(29,78,216,0.28)] ring-2 ring-blue-700'
@@ -341,7 +402,7 @@ export default function ProductConfigurator({
                     }`}
                   >
                     {isSelected && <Check className="h-3.5 w-3.5" />}
-                    <span>{gsm}</span>
+                    <span>{gsmOption}</span>
                   </button>
                 );
               })}
@@ -352,15 +413,15 @@ export default function ProductConfigurator({
           <div>
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                2. Surface Finish
+                {finishStepNum}. Surface Finish
               </label>
               <span className="text-xs font-medium text-slate-500">
-                {selectedVariant?.finish}
+                {surfaceFinish || selectedVariant?.finish}
               </span>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-2">
               {uniqueFinishes.map((finish) => {
-                const isSelected = selectedVariant?.finish === finish;
+                const isSelected = surfaceFinish === finish;
                 return (
                   <button
                     key={finish}
@@ -379,17 +440,13 @@ export default function ProductConfigurator({
                 );
               })}
             </div>
-            {uniqueFinishes.some(
-              (finish) =>
-                !availableVariants.some(
-                  (v) =>
-                    v.finish === finish &&
-                    v.paper_gsm === selectedVariant?.paper_gsm
-                )
-            ) && (
-              <p className="mt-2 text-xs text-slate-600">
-                Selecting a finish not paired with {selectedVariant?.paper_gsm} will
-                automatically switch to a compatible paper GSM stock.
+            {gsmFallbackNotice && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="mt-2 text-xs font-medium text-amber-800"
+              >
+                {gsmFallbackNotice}
               </p>
             )}
           </div>
@@ -397,7 +454,7 @@ export default function ProductConfigurator({
           {/* Direct Variant Cards with Dimensions & Modifier */}
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              3. Exact Specification &amp; Dimensions
+              {exactSpecStepNum}. Exact Specification &amp; Dimensions
             </label>
             <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
               {availableVariants.map((variant) => {
@@ -420,6 +477,9 @@ export default function ProductConfigurator({
                     onClick={() => {
                       if (isIncompatibleVariant) return;
                       setSelectedVariantId(variant.id);
+                      setGsm(variant.paper_gsm);
+                      setSurfaceFinish(variant.finish);
+                      setGsmFallbackNotice(null);
                     }}
                     className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                       isIncompatibleVariant
@@ -497,7 +557,7 @@ export default function ProductConfigurator({
           <div>
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Brochure Fold Configuration
+                {brochureStepNum}. Brochure Fold &amp; Sheet Size
               </label>
               <span className="text-[11px] font-semibold text-blue-700">
                 Studio Fold Guides Enabled
@@ -587,7 +647,7 @@ export default function ProductConfigurator({
         <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Die-Cut Sticker Shape
+              {stickerStepNum}. Die-Cut Sticker Shape
             </label>
             <span className="text-[11px] font-medium text-slate-500">
               Auto-filters templates &amp; validates material
@@ -645,7 +705,7 @@ export default function ProductConfigurator({
               htmlFor="catalogue-page-count"
               className="text-xs font-bold uppercase tracking-wider text-slate-700"
             >
-              Catalogue Page Count &amp; Binding Check
+              {catalogueStepNum}. Catalogue Page Count &amp; Binding Check
             </label>
             <select
               id="catalogue-page-count"
@@ -684,7 +744,7 @@ export default function ProductConfigurator({
       <div className="border-t border-slate-100 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            4. Bulk Quantity Slab
+            {qtyStepNum}. Bulk Quantity Slab
           </label>
           {pricing.appliedSlab.discount_pct > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">

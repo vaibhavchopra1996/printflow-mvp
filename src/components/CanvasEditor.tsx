@@ -1641,9 +1641,16 @@ export default function CanvasEditor({
         schemaObjectsMapRef.current[starterTitle.schemaKey] = starterTitle;
       }
 
+      const isTouchDevice =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          'ontouchstart' in window ||
+          navigator.maxTouchPoints > 0);
       const starterSubtitle = new IText(
         isMockup
           ? 'Edit imprint text or upload logo'
+          : isTouchDevice
+          ? 'Tap to edit text or add your logo'
           : 'Double-click to edit or add your logo',
         {
           left: bounds.left + bounds.width / 2,
@@ -1652,7 +1659,7 @@ export default function CanvasEditor({
           originY: 'center',
           fontFamily: 'Inter',
           fontSize: Math.max(12, Math.round(bounds.height * (isMockup ? 0.065 : 0.048))),
-          fill: isDiary ? '#E2E8F0' : '#475569',
+          fill: isDiary ? '#F8FAFC' : '#334155',
         }
       ) as IText & SchemaBoundObject;
       starterSubtitle.isStarterSubtitle = true;
@@ -4208,7 +4215,7 @@ export default function CanvasEditor({
         {leftTab !== null && (
           <aside
             aria-label={`${leftTab} drawer`}
-            className="fixed inset-x-0 bottom-16 z-40 flex max-h-[60dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-200 bg-white shadow-2xl lg:absolute lg:bottom-3 lg:left-[88px] lg:right-auto lg:top-3 lg:z-30 lg:max-h-none lg:w-72 lg:rounded-2xl lg:border lg:border-zinc-200 lg:bg-white/95 lg:shadow-[8px_0_30px_-8px_rgba(9,13,22,0.16)] lg:backdrop-blur-md"
+            className="fixed inset-x-0 bottom-16 z-30 flex max-h-[38dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-200 bg-white shadow-2xl lg:absolute lg:bottom-3 lg:left-[88px] lg:right-auto lg:top-3 lg:z-30 lg:max-h-none lg:w-72 lg:rounded-2xl lg:border lg:border-zinc-200 lg:bg-white/95 lg:shadow-[8px_0_30px_-8px_rgba(9,13,22,0.16)] lg:backdrop-blur-md"
           >
             <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200 px-4">
               <span className="text-xs font-bold uppercase tracking-wider text-zinc-800">

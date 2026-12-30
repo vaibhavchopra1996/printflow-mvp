@@ -158,6 +158,31 @@ export default function CartPage() {
             <span>Browse Print Catalog</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
+
+          <div className="mx-auto mt-8 max-w-3xl border-t border-slate-100 pt-6">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Popular Categories
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: 'Visiting Cards', category: 'Visiting Card' },
+                { label: 'Brochures', category: 'Brochure' },
+                { label: 'Flyers', category: 'Flyers' },
+                { label: 'Stickers & Labels', category: 'Stickers and Labels' },
+              ].map((cat) => (
+                <Link
+                  key={cat.category}
+                  href={`/?category=${encodeURIComponent(cat.category)}#catalog`}
+                  className="flex min-h-[44px] flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-center text-xs font-bold text-slate-800 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                >
+                  <span>{cat.label}</span>
+                  <span className="mt-0.5 text-[11px] font-medium text-slate-500">
+                    Explore &rarr;
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
       ) : (
         <div className="mt-8 grid gap-8 lg:grid-cols-12">

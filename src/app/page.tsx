@@ -112,10 +112,13 @@ async function CatalogSection({
       .from('products')
       .select('*, product_variants(*)')
       .eq('is_active', true)
+      .not('name', 'ilike', '%[QA-E2E]%')
       .order('created_at', { ascending: true });
 
     if (activeCategory) {
       query = query.eq('category', activeCategory);
+    } else {
+      query = query.limit(12);
     }
 
     const { data, error } = await query;
@@ -317,7 +320,7 @@ async function CatalogSection({
   );
 }
 
-export default function HomePage({
+export default async function HomePage({
   searchParams,
 }: {
   searchParams?: { category?: string };
@@ -326,6 +329,28 @@ export default function HomePage({
   const activeCategory = isValidPrintCategory(rawCategory)
     ? rawCategory
     : null;
+
+  const categoryCounts = new Map<string, number>();
+  let totalPublishedCount = 0;
+  try {
+    const supabase = createClient();
+    const { data: publishedRows } = await supabase
+      .from('products')
+      .select('category')
+      .eq('is_active', true)
+      .not('name', 'ilike', '%[QA-E2E]%');
+
+    if (publishedRows) {
+      for (const row of publishedRows) {
+        const cat = (row as { category?: string }).category;
+        if (!cat) continue;
+        categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
+        totalPublishedCount += 1;
+      }
+    }
+  } catch {
+    // Gracefully render category navigation without counts if query fails
+  }
 
   return (
     <div className="pb-16">
@@ -336,20 +361,14 @@ export default function HomePage({
         <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
           <div className="grid items-center gap-12 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-blue-200">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                  Commercial Web-to-Print &amp; 2D Studio
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  <Truck className="h-3.5 w-3.5" />
-                  All India Delivery
-                </span>
-              </div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-blue-200">
+                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                Commercial Press &middot; All India Delivery
+              </span>
 
               <h1 className="mt-6 text-4xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-[3.35rem]">
-                Design Press-Ready Prints Online.{' '}
-                <span className="text-blue-400">Save Big on Bulk Slabs.</span>
+                Design Press-Ready Prints.{' '}
+                <span className="block text-blue-400">Save Big in Bulk.</span>
               </h1>
               <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
                 Customize brochures, visiting cards, mono cartons, carry bags,
@@ -477,11 +496,11 @@ export default function HomePage({
           )}
         </div>
 
-        <div className="mt-6 flex flex-wrap gap-2.5 sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+        <div className="mt-6 flex flex-nowrap gap-2.5 overflow-x-auto pb-2 sm:grid sm:grid-cols-3 sm:overflow-visible sm:pb-0 md:grid-cols-4 lg:grid-cols-6">
           <Link
             href="/#catalog"
             aria-current={activeCategory === null ? 'page' : undefined}
-            className={`group flex min-h-[44px] items-center gap-2 rounded-2xl border px-3 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none sm:gap-2.5 sm:p-3 ${
+            className={`group flex min-h-[44px] shrink-0 items-center gap-2 rounded-2xl border px-3 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none sm:shrink sm:gap-2.5 sm:p-3 ${
               activeCategory === null
                 ? 'border-blue-700 bg-blue-50/70 shadow-[0_8px_24px_-10px_rgba(29,78,216,0.28)] ring-1 ring-blue-700'
                 : 'border-slate-200/80 bg-white shadow-[0_2px_12px_-3px_rgba(9,13,22,0.06)] hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_18px_32px_-12px_rgba(9,13,22,0.13)]'
@@ -497,7 +516,7 @@ export default function HomePage({
               <Layers className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
             <span className="whitespace-nowrap text-xs font-bold text-slate-900 sm:whitespace-normal">
-              All Categories
+              All ({totalPublishedCount})
             </span>
           </Link>
 
@@ -505,13 +524,14 @@ export default function HomePage({
             const Icon = CATEGORY_ICONS[category] ?? Layers;
             const isSelected = activeCategory === category;
             const shortLabel = getCategoryShortLabel(category);
+            const catCount = categoryCounts.get(category) ?? 0;
             return (
               <Link
                 key={category}
                 href={`/?category=${encodeURIComponent(category)}#catalog`}
                 title={category}
                 aria-current={isSelected ? 'page' : undefined}
-                className={`group flex min-h-[44px] items-center gap-2 rounded-2xl border px-3 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none sm:gap-2.5 sm:p-3 ${
+                className={`group flex min-h-[44px] shrink-0 items-center gap-2 rounded-2xl border px-3 py-2.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none sm:shrink sm:gap-2.5 sm:p-3 ${
                   isSelected
                     ? 'border-blue-700 bg-blue-50/70 shadow-[0_8px_24px_-10px_rgba(29,78,216,0.28)] ring-1 ring-blue-700'
                     : 'border-slate-200/80 bg-white shadow-[0_2px_12px_-3px_rgba(9,13,22,0.06)] hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_18px_32px_-12px_rgba(9,13,22,0.13)]'
@@ -528,6 +548,11 @@ export default function HomePage({
                 </span>
                 <span className="whitespace-nowrap text-xs font-bold leading-snug text-slate-900 sm:whitespace-normal">
                   {shortLabel}
+                  {catCount > 0 && (
+                    <span className="ml-1 font-medium tabular-nums text-slate-500">
+                      ({catCount})
+                    </span>
+                  )}
                 </span>
               </Link>
             );

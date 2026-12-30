@@ -152,13 +152,9 @@ export default function Navbar() {
   return (
     <>
       <div className="border-b border-white/10 bg-[#090D16] px-4 py-1.5 text-center text-xs font-medium text-slate-200">
-        <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
-          <span className="inline-flex items-center gap-1.5">
-            <Truck className="h-3.5 w-3.5 text-emerald-400" />
-            <strong className="text-white">All India Express Delivery</strong>
-          </span>
-          <span className="hidden text-slate-500 sm:inline">&middot;</span>
-          <span className="text-slate-300">Commercial Press Printing &amp; Bulk Slab Discounts</span>
+        <span className="inline-flex items-center justify-center gap-1.5">
+          <Truck className="h-3.5 w-3.5 text-emerald-400" />
+          <span>All India Express Delivery &middot; Bulk Slab Pricing</span>
         </span>
       </div>
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 shadow-[0_1px_3px_rgba(9,13,22,0.04)] backdrop-blur-xl">
@@ -239,9 +235,11 @@ export default function Navbar() {
             >
               <ShoppingCart className="h-4 w-4 text-blue-600" />
               <span className="hidden sm:inline">Cart</span>
-              <span className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.5 text-xs font-bold tabular-nums text-white">
-                {cartCount}
-              </span>
+              {cartCount > 0 && (
+                <span className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.5 text-xs font-bold tabular-nums text-white">
+                  {cartCount}
+                </span>
+              )}
             </Link>
 
             {user ? (

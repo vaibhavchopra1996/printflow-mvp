@@ -11,7 +11,6 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import { PDFDocument } from 'pdf-lib';
 import {
   checkCatalogueBindingRule,
 } from '@/config/compatibilityMatrix';
@@ -125,6 +124,7 @@ export default function DirectUploader({
     if (ext === '.pdf') {
       try {
         const buffer = await file.arrayBuffer();
+        const { PDFDocument } = await import('pdf-lib');
         const pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: false });
         setDetectedPdfPages(pdfDoc.getPageCount());
 

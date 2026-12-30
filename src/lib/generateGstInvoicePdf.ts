@@ -359,6 +359,9 @@ export async function generateGstInvoicePdfBytes(order: Order): Promise<Uint8Arr
     drawSummaryRow('IGST (18%)', formatPdfInr(gstAmount));
   }
 
+  // Extra vertical breathing room so the Grand Total box top border clears the previous tax line.
+  y -= 10;
+
   page.drawRectangle({
     x: summaryX,
     y: y - 8,

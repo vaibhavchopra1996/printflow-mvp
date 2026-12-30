@@ -194,6 +194,12 @@ function LoginFormContent() {
         </div>
 
         {/* Mode Tabs */}
+        {redirectTo.startsWith('/checkout') && (
+          <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs font-medium text-blue-900">
+            Sign in to save your 18% GST invoice, track order proofs, and keep your cart items safe.
+          </div>
+        )}
+
         <div className="mt-6 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
           <button
             type="button"
@@ -362,7 +368,7 @@ function LoginFormContent() {
 
         <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
           <Link href="/" className="font-semibold text-slate-600 hover:text-blue-600">
-            &larr; Back to Catalog
+            &larr; {redirectTo.startsWith('/checkout') ? 'Continue Browsing (Cart Saved)' : 'Back to Catalog'}
           </Link>
           <Link
             href="/checkout"

@@ -38,7 +38,7 @@ export default function StudioHeader({
             disabled={!canUndo}
             aria-label="Undo"
             title="Undo"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-700 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
@@ -48,7 +48,7 @@ export default function StudioHeader({
             disabled={!canRedo}
             aria-label="Redo"
             title="Redo"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-700 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
           >
             <Redo2 className="h-3.5 w-3.5" />
           </button>
@@ -57,11 +57,11 @@ export default function StudioHeader({
       <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50/95 px-2.5 py-1 text-[11px] font-bold text-blue-800 shadow-sm backdrop-blur-sm">
         {presetShortLabel}
       </span>
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm">
+      <span className="hidden items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm sm:inline-flex">
         <span className="h-2 w-2 rounded-full bg-emerald-500" />
         Safety Area
       </span>
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm">
+      <span className="hidden items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-zinc-700 shadow-sm backdrop-blur-sm sm:inline-flex">
         <span className="h-2 w-2 rounded-full bg-blue-600" />
         Bleed
       </span>

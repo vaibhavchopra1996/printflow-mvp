@@ -4,18 +4,27 @@ import Razorpay from 'razorpay';
 import { z } from 'zod';
 import { calculatePricing, roundCurrency, sortQuantitySlabs } from '@/lib/pricing';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
+import {
+  createNullableOptionalArtworkUrlSchema,
+  createOptionalArtworkUrlSchema,
+  createRequiredArtworkUrlSchema,
+} from '@/lib/urlOriginGuard';
 import type { OrderItem, ProductWithVariants } from '@/types/database';
 
 const PRICE_TOLERANCE = 0.01;
 
+const RequiredArtworkUrlSchema = createRequiredArtworkUrlSchema();
+const OptionalArtworkUrlSchema = createOptionalArtworkUrlSchema();
+const NullableOptionalArtworkUrlSchema = createNullableOptionalArtworkUrlSchema();
+
 const ExportedPageSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
-  url: z.string().url(),
+  url: RequiredArtworkUrlSchema,
   fileName: z.string().optional(),
-  rawArtworkUrl: z.string().url().optional(),
+  rawArtworkUrl: OptionalArtworkUrlSchema,
   rawArtworkFileName: z.string().optional(),
-  referenceProofUrl: z.string().url().optional(),
+  referenceProofUrl: OptionalArtworkUrlSchema,
   referenceProofFileName: z.string().optional(),
 });
 
@@ -23,12 +32,12 @@ const CartItemSchema = z.object({
   product_id: z.string().uuid(),
   variant_id: z.string().min(1),
   quantity: z.number().int().min(1).max(100000),
-  design_file_url: z.string().url(),
-  print_file_url: z.string().url().optional(),
-  print_pdf_url: z.string().url().nullable().optional(),
-  raw_artwork_url: z.string().url().nullable().optional(),
+  design_file_url: RequiredArtworkUrlSchema,
+  print_file_url: OptionalArtworkUrlSchema,
+  print_pdf_url: NullableOptionalArtworkUrlSchema,
+  raw_artwork_url: NullableOptionalArtworkUrlSchema,
   raw_artwork_file_name: z.string().nullable().optional(),
-  reference_proof_url: z.string().url().nullable().optional(),
+  reference_proof_url: NullableOptionalArtworkUrlSchema,
   reference_proof_file_name: z.string().nullable().optional(),
   exported_pages: z.array(ExportedPageSchema).nullable().optional(),
   manual_prepress_review: z.boolean().optional(),

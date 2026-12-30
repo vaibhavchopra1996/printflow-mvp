@@ -16,7 +16,6 @@ import {
   Palette,
   RotateCcw,
   ShoppingCart,
-  Tag,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -532,17 +531,16 @@ export default function StudioWorkspace({
           </button>
         )}
 
-        {/* Right: Mobile Price Tag Icon / Desktop Preview + Price Pill + Next CTA */}
+        {/* Right: Mobile Price Pill / Desktop Preview + Price Pill + Preview CTA */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={() => setSummaryDrawerOpen(true)}
             aria-label={`View price summary: ${formatINR(pricing.totalAmount)}`}
             title={`${formatINR(pricing.totalAmount)} (${pricing.quantity} pcs)`}
-            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:hidden"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-bold tabular-nums text-zinc-900 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:hidden"
           >
-            <Tag className="h-4 w-4 text-blue-700" />
-            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-600" />
+            <span>{formatINR(pricing.totalAmount)}</span>
           </button>
 
           <button
@@ -569,7 +567,7 @@ export default function StudioWorkspace({
             type="button"
             disabled={isStudioExporting}
             onClick={handleNextAction}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px] sm:gap-1.5 sm:px-4"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px] sm:gap-1.5 sm:px-4"
           >
             {isStudioExporting ? (
               <>
@@ -578,7 +576,7 @@ export default function StudioWorkspace({
               </>
             ) : (
               <>
-                <span>Next</span>
+                <span>Preview</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </>
             )}
@@ -818,7 +816,7 @@ export default function StudioWorkspace({
                 ) : (
                   <div className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-3.5 text-xs text-zinc-600">
                     {activeTab === 'studio'
-                      ? 'Click "Next →" in the top bar to generate your Dual-File 3x print proof before adding to cart.'
+                      ? 'Click "Preview →" in the top bar to generate your Dual-File 3x print proof before adding to cart.'
                       : 'Upload your .pdf, .png, .jpg, or .cdr artwork to attach it to this job.'}
                   </div>
                 )}
