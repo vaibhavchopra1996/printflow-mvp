@@ -228,7 +228,7 @@ async function CatalogSection({
                     >
                       {getCategoryShortLabel(product.category)}
                     </span>
-                    {maxDiscount > 0 && (
+                    {maxDiscount >= 15 && (
                       <span className="shrink-0 rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-bold tabular-nums text-white shadow-sm">
                         Up to {maxDiscount}% Off
                       </span>
@@ -236,37 +236,30 @@ async function CatalogSection({
                   </div>
                 </Link>
 
-                <div className="flex flex-1 flex-col p-5">
+                <div className="flex flex-1 flex-col p-4 pb-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <Link
                       href={`/products/${product.slug}`}
                       className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                     >
-                      <h3 className="text-lg font-bold text-slate-900 transition group-hover:text-blue-600">
+                      <h3 className="line-clamp-2 text-lg font-bold text-slate-900 transition group-hover:text-blue-600">
                         {product.name}
                       </h3>
                     </Link>
                   </div>
 
-                  <p className="mt-2 line-clamp-2 text-sm text-slate-600">
+                  <p className="mt-1.5 line-clamp-2 text-sm text-slate-600">
                     {product.description ||
                       'Custom printed with high-precision color calibration and bulk slab savings.'}
                   </p>
 
                   {customSpecs.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {customSpecs.slice(0, 3).map((spec, idx) => (
-                        <span
-                          key={`${spec.key}-${idx}`}
-                          className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700"
-                        >
-                          <span className="font-bold text-slate-900">
-                            {spec.key}:
-                          </span>{' '}
-                          <span>{spec.value}</span>
-                        </span>
-                      ))}
-                    </div>
+                    <p className="mt-2.5 line-clamp-2 text-xs text-slate-600">
+                      {customSpecs
+                        .slice(0, 3)
+                        .map((spec) => `${spec.key}: ${spec.value}`)
+                        .join(' · ')}
+                    </p>
                   )}
 
                   {availableVariants.length > 0 && (
@@ -375,7 +368,7 @@ export default async function HomePage({
                 and GST invoicing.
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center gap-4">
+              <div className="mt-7 flex flex-wrap items-center gap-3.5">
                 <a
                   href="#catalog"
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_-6px_rgba(37,99,235,0.55)] transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
@@ -385,86 +378,93 @@ export default async function HomePage({
                 </a>
                 <Link
                   href={`/?category=${encodeURIComponent('Visiting Card')}#catalog`}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-slate-100 backdrop-blur-sm transition hover:border-amber-400/40 hover:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-slate-100 backdrop-blur-sm transition hover:border-slate-400/50 hover:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
                 >
                   <Palette className="h-4 w-4 text-slate-300" />
                   <span>Shop Visiting Cards</span>
                 </Link>
+                <Link
+                  href="/studio/premium-visiting-cards"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold text-blue-300 transition hover:text-blue-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <span>Try Live 2D Studio</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              {/* Compact Trust Strip directly beneath hero CTAs */}
+              <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <Truck className="h-3.5 w-3.5 text-emerald-400" />
+                  Pan-India Express Delivery
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-amber-400" />
+                  300 DPI Press-Ready Check
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Award className="h-3.5 w-3.5 text-blue-400" />
+                  18% GST Invoice
+                </span>
               </div>
             </div>
 
             <div className="lg:col-span-5">
-              <div className="relative rounded-2xl border border-white/10 bg-white/[0.04] p-5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] backdrop-blur-sm">
-                <div className="mb-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="relative rounded-2xl border border-white/10 bg-white/[0.04] p-4 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] backdrop-blur-sm">
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                    Tactile Print Sample Stack
+                    Press Proof &amp; Studio Preview
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                    Premium Finishes
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    Bleed Guides
                   </span>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-                  <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-[#0d1424]/90 p-4 shadow-sm">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-300 ring-1 ring-blue-400/20">
-                      <Palette className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">
-                        350 GSM Matte Art Stock
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                        Velvety glare-free cards with live cutout guides &amp; 3x
-                        high-DPI PNG proofs.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3.5 rounded-xl border border-amber-400/20 bg-[#0d1424]/90 p-4 shadow-sm">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/25">
-                      <Award className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">
-                        Spot UV &amp; Gold Foil
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                        Executive raised textures and metallic foil finishes with
-                        calibrated color accuracy.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-[#0d1424]/90 p-4 shadow-sm sm:col-span-2 lg:col-span-1">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/20">
-                      <UploadCloud className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">
-                        Custom Packaging &amp; CDR Upload
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                        Mono cartons, carry bags &amp; direct 25MB PDF / CorelDRAW
-                        (.cdr) press files.
-                      </p>
-                    </div>
-                  </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[
+                    { label: 'Visiting Cards', category: 'Visiting Card' },
+                    { label: 'Brochures', category: 'Brochure' },
+                  ].map((sample) => {
+                    const imgUrl = getProductPreviewImage(sample.category, null);
+                    return (
+                      <div
+                        key={sample.category}
+                        className="relative overflow-hidden rounded-xl border border-white/15 bg-slate-100/95 p-2"
+                      >
+                        {imgUrl ? (
+                          <img
+                            src={imgUrl}
+                            alt={`${sample.label} print sample`}
+                            loading="eager"
+                            className="aspect-[4/3] w-full rounded-lg object-cover shadow-sm"
+                          />
+                        ) : (
+                          <div className="flex aspect-[4/3] w-full items-center justify-center rounded-lg bg-slate-200 text-slate-500">
+                            <Layers className="h-6 w-6" />
+                          </div>
+                        )}
+                        <div className="mt-1.5 flex items-center justify-between gap-1 px-0.5">
+                          <span className="truncate text-[11px] font-bold text-slate-800">
+                            {sample.label}
+                          </span>
+                          <span className="shrink-0 rounded bg-blue-600/10 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                            300 DPI
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0d1424]/90 px-3.5 py-2.5 text-xs">
+                  <span className="inline-flex items-center gap-2 font-medium text-slate-200">
+                    <UploadCloud className="h-4 w-4 text-emerald-400" />
+                    Direct PDF / CorelDRAW (.cdr) up to 25MB
+                  </span>
+                  <span className="shrink-0 font-bold text-amber-300">
+                    3x PNG
+                  </span>
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Elevated Trust Strip */}
-          <div className="mt-12 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3.5 text-xs font-semibold text-slate-200 backdrop-blur-sm sm:justify-between">
-            <span className="inline-flex items-center gap-2">
-              <Truck className="h-4 w-4 text-emerald-400" />
-              Pan-India Express Delivery
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-amber-400" />
-              300 DPI Press-Ready Check
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <Award className="h-4 w-4 text-blue-400" />
-              18% GST Invoice
-            </span>
           </div>
         </div>
       </section>

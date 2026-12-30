@@ -43,9 +43,9 @@ const BROCHURE_FOLDS: { value: BrochureFoldType; label: string; lines: string }[
 ];
 
 const BROCHURE_SIZES: { value: BrochureSizeOption; label: string; dims: string }[] = [
-  { value: 'DL', label: 'DL', dims: '297 × 210 mm trim' },
-  { value: 'A6', label: 'A6', dims: '315 × 148.5 mm trim' },
-  { value: 'A5', label: 'A5', dims: '210 × 148 mm trim' },
+  { value: 'DL', label: 'DL', dims: 'A4 Flat → DL Folded (297 × 210 mm)' },
+  { value: 'A6', label: 'A6', dims: '315 × 148.5 mm Flat → A6 Folded' },
+  { value: 'A5', label: 'A5', dims: 'A4 Flat → A5 Folded (210 × 148 mm)' },
 ];
 
 export interface ActivePdpSpecs {
@@ -96,6 +96,7 @@ export default function ProductConfigurator({
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     availableVariants[0]?.id ?? ''
   );
+  const [showExactSpecsMobile, setShowExactSpecsMobile] = useState(false);
   const [gsm, setGsm] = useState<string>(availableVariants[0]?.paper_gsm ?? '');
   const [surfaceFinish, setSurfaceFinish] = useState<string>(
     availableVariants[0]?.finish ?? ''
@@ -451,12 +452,24 @@ export default function ProductConfigurator({
             )}
           </div>
 
-          {/* Direct Variant Cards with Dimensions & Modifier */}
+          {/* Direct Variant Cards with Dimensions & Modifier (collapsed on mobile by default) */}
           <div>
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              {exactSpecStepNum}. Exact Specification &amp; Dimensions
-            </label>
-            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setShowExactSpecsMobile((prev) => !prev)}
+              aria-expanded={showExactSpecsMobile}
+              className="flex min-h-[44px] w-full items-center justify-between text-left text-xs font-bold uppercase tracking-wider text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 sm:pointer-events-none sm:min-h-0"
+            >
+              <span>{exactSpecStepNum}. Exact Specification &amp; Dimensions</span>
+              <span className="text-[11px] font-semibold normal-case text-blue-700 sm:hidden">
+                {showExactSpecsMobile ? 'Hide details' : 'Show details'}
+              </span>
+            </button>
+            <div
+              className={`mt-2.5 gap-2.5 sm:grid sm:grid-cols-2 ${
+                showExactSpecsMobile ? 'grid' : 'hidden'
+              }`}
+            >
               {availableVariants.map((variant) => {
                 const isSelected = selectedVariant?.id === variant.id;
                 const modifier = Number(variant.price_modifier ?? 0);
@@ -820,8 +833,7 @@ export default function ProductConfigurator({
             className="min-h-[44px] w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 focus-visible:border-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           />
           <span className="text-xs tabular-nums text-slate-500">
-            Min {minSlabQty} &middot; Max {maxOrderQty.toLocaleString('en-IN')} &middot;{' '}
-            {product.canvas_width_px} &times; {product.canvas_height_px} px
+            Min {minSlabQty} &middot; Max {maxOrderQty.toLocaleString('en-IN')}
           </span>
         </div>
       </div>

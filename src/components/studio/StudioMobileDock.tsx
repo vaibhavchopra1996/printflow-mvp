@@ -123,12 +123,18 @@ export default function StudioMobileDock({
               type="button"
               aria-pressed={active}
               onClick={() => onToggleTab(id)}
-              className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[11px] font-semibold transition ${
+              className={`relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                 active
-                  ? 'bg-blue-700 text-white shadow-sm'
+                  ? 'bg-blue-700/90 text-white shadow-sm ring-1 ring-blue-400/50'
                   : 'text-slate-300 active:bg-white/10'
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 h-0.5 w-6 rounded-full bg-blue-200"
+                />
+              )}
               <Icon className="h-4 w-4" />
               <span>{label}</span>
             </button>

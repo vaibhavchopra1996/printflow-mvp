@@ -531,8 +531,26 @@ export default function StudioWorkspace({
           </button>
         )}
 
-        {/* Right: Mobile Price Pill / Desktop Preview + Price Pill + Preview CTA */}
+        {/* Right: Saved Cue + Mobile Price Pill / Desktop Preview + Price Pill + Preview CTA */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {activeTab === 'studio' && (
+            <span
+              aria-live="polite"
+              className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70 md:inline-flex"
+            >
+              {isStudioExporting ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>Saving</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>Saved</span>
+                </>
+              )}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setSummaryDrawerOpen(true)}
