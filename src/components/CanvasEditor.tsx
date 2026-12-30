@@ -4976,22 +4976,55 @@ export default function CanvasEditor({
           </div>
 
           {/* Floating Mobile Page/Side Switcher Pill (when pages.length > 1) */}
-          {pages.length > 1 && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-[122px] z-20 flex justify-center px-3 lg:hidden">
-              <button
-                type="button"
-                onClick={() => setMobilePagesOpen(true)}
-                aria-label="Switch page or side"
-                className="pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border border-zinc-200 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-zinc-900 shadow-lg backdrop-blur-sm"
-              >
-                <span className="max-w-[140px] truncate">
-                  {activePage?.label ?? 'Side 1'}
-                </span>
-                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-blue-700 px-1.5 text-[11px] font-bold tabular-nums text-white">
-                  {pages.length}
-                </span>
-              </button>
+          {pages.length === 2 ? (
+            <div
+              role="group"
+              aria-label="Switch front or back side"
+              className="pointer-events-none fixed inset-x-0 bottom-[122px] z-20 flex justify-center px-3 lg:hidden"
+            >
+              <div className="pointer-events-auto inline-flex items-center rounded-full border border-slate-200 bg-white/95 p-1 shadow-lg backdrop-blur-sm">
+                {pages.map((slot, idx) => {
+                  const isActive = slot.id === activePageId;
+                  const shortSideLabel =
+                    idx === 0 ? 'Front' : idx === 1 ? 'Back' : slot.label;
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        void handleSelectPage(slot.id);
+                      }}
+                      className={`inline-flex min-h-[34px] items-center justify-center rounded-full px-4 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        isActive
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {shortSideLabel}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+          ) : (
+            pages.length > 2 && (
+              <div className="pointer-events-none fixed inset-x-0 bottom-[122px] z-20 flex justify-center px-3 lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => setMobilePagesOpen(true)}
+                  aria-label="Switch page or side"
+                  className="pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border border-zinc-200 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-zinc-900 shadow-lg backdrop-blur-sm"
+                >
+                  <span className="max-w-[140px] truncate">
+                    {activePage?.label ?? 'Side 1'}
+                  </span>
+                  <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-blue-700 px-1.5 text-[11px] font-bold tabular-nums text-white">
+                    {pages.length}
+                  </span>
+                </button>
+              </div>
+            )
           )}
 
           {/* Mobile Page Switcher Bottom Sheet */}

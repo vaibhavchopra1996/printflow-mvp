@@ -259,7 +259,7 @@ export default function Navbar() {
             ) : (
               <Link
                 href={`/login?redirect=${encodeURIComponent(pathname || '/orders')}`}
-                className="hidden min-h-[44px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 md:inline-flex"
+                className="hidden min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-transparent px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 md:inline-flex"
               >
                 <LogIn className="h-4 w-4" />
                 <span>Login</span>

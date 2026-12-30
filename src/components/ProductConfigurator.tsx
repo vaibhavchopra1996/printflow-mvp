@@ -891,70 +891,80 @@ export default function ProductConfigurator({
 
       {/* Studio & Direct Upload CTAs */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          disabled={navigatingMode !== null}
-          onClick={() => {
-            const parsed = parseInt(qtyInput, 10);
-            const clamped = clampQuantity(
-              Number.isFinite(parsed) ? parsed : minSlabQty
-            );
-            setQuantity(clamped);
-            setQtyInput(String(clamped));
-            setNavigatingMode('studio');
-            const targetUrl = selectedVariant
-              ? `/studio/${product.slug}?variantId=${encodeURIComponent(
-                  selectedVariant.id
-                )}&qty=${clamped}${brochureParams}`
-              : `/studio/${product.slug}?qty=${clamped}${brochureParams}`;
-            router.push(targetUrl);
-          }}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3.5 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(29,78,216,0.5)] transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {navigatingMode === 'studio' ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-              <span>Opening Studio...</span>
-            </>
-          ) : (
-            <>
-              <Palette className="h-4 w-4" />
-              <span>Customize in 2D Studio</span>
-            </>
-          )}
-        </button>
-        <button
-          type="button"
-          disabled={navigatingMode !== null}
-          onClick={() => {
-            const parsed = parseInt(qtyInput, 10);
-            const clamped = clampQuantity(
-              Number.isFinite(parsed) ? parsed : minSlabQty
-            );
-            setQuantity(clamped);
-            setQtyInput(String(clamped));
-            setNavigatingMode('upload');
-            const targetUrl = selectedVariant
-              ? `/studio/${product.slug}?variantId=${encodeURIComponent(
-                  selectedVariant.id
-                )}&qty=${clamped}${brochureParams}&tab=upload`
-              : `/studio/${product.slug}?qty=${clamped}${brochureParams}&tab=upload`;
-            router.push(targetUrl);
-          }}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-blue-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {navigatingMode === 'upload' ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin text-blue-600 motion-reduce:animate-none" />
-              <span>Opening Uploader...</span>
-            </>
-          ) : (
-            <>
-              <UploadCloud className="h-4 w-4 text-blue-700" />
-              <span>Upload Print-Ready File</span>
-            </>
-          )}
-        </button>
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            disabled={navigatingMode !== null}
+            onClick={() => {
+              const parsed = parseInt(qtyInput, 10);
+              const clamped = clampQuantity(
+                Number.isFinite(parsed) ? parsed : minSlabQty
+              );
+              setQuantity(clamped);
+              setQtyInput(String(clamped));
+              setNavigatingMode('studio');
+              const targetUrl = selectedVariant
+                ? `/studio/${product.slug}?variantId=${encodeURIComponent(
+                    selectedVariant.id
+                  )}&qty=${clamped}${brochureParams}`
+                : `/studio/${product.slug}?qty=${clamped}${brochureParams}`;
+              router.push(targetUrl);
+            }}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3.5 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(29,78,216,0.5)] transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {navigatingMode === 'studio' ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                <span>Opening Studio...</span>
+              </>
+            ) : (
+              <>
+                <Palette className="h-4 w-4" />
+                <span>Customize in 2D Studio</span>
+              </>
+            )}
+          </button>
+          <p className="text-center text-xs text-slate-500">
+            New design? Use 2D Studio
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            disabled={navigatingMode !== null}
+            onClick={() => {
+              const parsed = parseInt(qtyInput, 10);
+              const clamped = clampQuantity(
+                Number.isFinite(parsed) ? parsed : minSlabQty
+              );
+              setQuantity(clamped);
+              setQtyInput(String(clamped));
+              setNavigatingMode('upload');
+              const targetUrl = selectedVariant
+                ? `/studio/${product.slug}?variantId=${encodeURIComponent(
+                    selectedVariant.id
+                  )}&qty=${clamped}${brochureParams}&tab=upload`
+                : `/studio/${product.slug}?qty=${clamped}${brochureParams}&tab=upload`;
+              router.push(targetUrl);
+            }}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-blue-400 hover:bg-blue-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {navigatingMode === 'upload' ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin text-blue-600 motion-reduce:animate-none" />
+                <span>Opening Uploader...</span>
+              </>
+            ) : (
+              <>
+                <UploadCloud className="h-4 w-4 text-blue-700" />
+                <span>Upload Print-Ready File</span>
+              </>
+            )}
+          </button>
+          <p className="text-center text-xs text-slate-500">
+            Have a CDR/PDF? Upload here
+          </p>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 text-xs text-slate-500">

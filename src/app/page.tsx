@@ -370,11 +370,9 @@ export default async function HomePage({
                 Design Press-Ready Prints.{' '}
                 <span className="block text-blue-400">Save Big in Bulk.</span>
               </h1>
-              <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-                Customize brochures, visiting cards, mono cartons, carry bags,
-                calendars, and stickers in our live 2D studio with shape cutouts, or
-                upload press-ready PDF, PNG, JPG, and CorelDRAW (.cdr) files with
-                instant 18% GST pricing.
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-200 sm:max-w-xl sm:text-base">
+                Design online or upload PDF/CDR files with instant bulk slab pricing
+                and GST invoicing.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -389,7 +387,7 @@ export default async function HomePage({
                   href={`/?category=${encodeURIComponent('Visiting Card')}#catalog`}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-slate-100 backdrop-blur-sm transition hover:border-amber-400/40 hover:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090D16]"
                 >
-                  <Palette className="h-4 w-4 text-amber-400" />
+                  <Palette className="h-4 w-4 text-slate-300" />
                   <span>Shop Visiting Cards</span>
                 </Link>
               </div>
